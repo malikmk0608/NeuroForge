@@ -36,6 +36,7 @@ CREATE TABLE app_user (
   employee_code VARCHAR(16) UNIQUE,
   authority ENUM('EMPLOYEE','APPROVER','HR') NOT NULL,
   password_hash VARCHAR(100),
+  email VARCHAR(254) DEFAULT NULL,
   FOREIGN KEY(employee_code) REFERENCES employee(employee_code)
 ) ENGINE=InnoDB;
 CREATE TABLE access_request (
