@@ -3,6 +3,7 @@ package com.neuroforge.service;
 import com.fasterxml.jackson.databind.*;
 import java.time.*;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -11,21 +12,58 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AccessWorkflow {
+    private static final String SUMMARY = """
+        SELECT r.request_id,r.requester,r.employee_code,e.name,r.action,r.target_role,r.status,r.effective_date,
+        (SELECT COUNT(*) FROM request_approval a WHERE a.request_id=r.request_id AND a.decision='APPROVE') AS approved_count
+        FROM access_request r JOIN employee e ON e.employee_code=r.employee_code
+        """;
+
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    public AccessWorkflow(JdbcTemplate db, ObjectMapper json) { this.db=db; this.json=json; }
+    private final ApplicationEventPublisher events;
+
+    public AccessWorkflow(
+            JdbcTemplate db,
+            ObjectMapper json,
+            ApplicationEventPublisher events) {
+        this.db = db;
+        this.json = json;
+        this.events = events;
+    }
+
+    private void notifyUser(
+            long requestId,
+            String username,
+            String subject,
+            String body) {
+        var emails = db.queryForList("""
+            SELECT email FROM app_user
+            WHERE username = ?
+            AND email IS NOT NULL
+            AND email <> ''
+            """, String.class, username);
+
+        for (String email : emails) {
+            events.publishEvent(new NotificationEvent(
+                requestId, email, subject, body
+            ));
+        }
+    }
 
     private static void check(boolean ok, String message) {
         if (!ok) throw new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
+
     private JsonNode parse(Object value) {
         try { return json.readTree(value.toString()); }
         catch (java.io.IOException e) { throw new IllegalStateException("Invalid stored request",e); }
     }
+
     private Map<String,Object> one(String sql, Object... args) {
         return db.queryForList(sql,args).stream().findFirst().orElseThrow(() ->
             new ResponseStatusException(HttpStatus.NOT_FOUND,"Record unavailable"));
     }
+
     private void audit(long id,String actor,String event) {
         db.update("INSERT INTO audit_log(request_id,actor,event_type,details) VALUES(?,?,?,JSON_OBJECT())",id,actor,event);
     }
@@ -35,6 +73,7 @@ public class AccessWorkflow {
         try { return LocalDate.parse(plan.path("effective_date").asText()); }
         catch (java.time.DateTimeException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Enter a valid effective date"); }
     }
+
     private void validate(JsonNode p) {
         String code=p.path("employee_code").asText(), manager=p.path("manager").asText();
         var employee=one("SELECT role,version,active FROM employee WHERE employee_code=? FOR UPDATE",code);
@@ -63,6 +102,7 @@ public class AccessWorkflow {
             "retain",current.stream().filter(target::contains).toList());
         check(json.valueToTree(delta).equals(p.path("proposed_permissions")),"Permissions changed. Review a fresh draft.");
     }
+
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String,Object> create(String actor, UUID key, JsonNode plan) {
         one("SELECT username FROM app_user WHERE username=? AND authority='HR'",actor);
@@ -84,18 +124,42 @@ public class AccessWorkflow {
                 plan.hasNonNull("expected_policy_version")?plan.get("expected_policy_version").longValue():null,effective,plan.toString());
             id=db.queryForObject("SELECT LAST_INSERT_ID()",Long.class);
             check(parse(one("SELECT reviewed_snapshot FROM access_request WHERE request_id=? FOR UPDATE",id).get("reviewed_snapshot")).equals(plan),"Submission key already used for a different plan.");
-            if (db.queryForList("SELECT audit_id FROM audit_log WHERE request_id=? AND event_type='SUBMITTED'",id).isEmpty()) audit(id,actor,"SUBMITTED");
+            if (db.queryForList(
+                    "SELECT audit_id FROM audit_log WHERE request_id=? AND event_type='SUBMITTED'",
+                    id).isEmpty()) {
+                audit(id, actor, "SUBMITTED");
+
+                String subject = "NeuroForge | Approval required #" + id;
+                String body = """
+                    A new access request requires your approval.
+
+                    Request ID: %d
+                    Employee: %s
+                    Action: %s
+                    Target role: %s
+
+                    Please sign in to NeuroForge to review
+                    the request and its proposed permissions.
+
+                    Regards,
+                    NeuroForge IAM
+                    """.formatted(
+                        id,
+                        plan.path("employee_code").asText(),
+                        plan.path("action").asText(),
+                        plan.path("target_role").asText("N/A")
+                    );
+
+                notifyUser(id, "department.approver", subject, body);
+                notifyUser(id, "security.approver", subject, body);
+            }
         }
+
         // Receipt describes the original creation, including on an idempotent retry.
         return Map.of("request_id",Long.toString(id),"employee_code",plan.path("employee_code").asText(),
             "action",plan.path("action").asText(),"status","PENDING_APPROVAL","approved_count",0,"required_approvals",2);
     }
 
-    private static final String SUMMARY="""
-        SELECT r.request_id,r.requester,r.employee_code,e.name,r.action,r.target_role,r.status,r.effective_date,
-        (SELECT COUNT(*) FROM request_approval a WHERE a.request_id=r.request_id AND a.decision='APPROVE') AS approved_count
-        FROM access_request r JOIN employee e ON e.employee_code=r.employee_code
-        """;
     public List<Map<String,Object>> list() { return db.queryForList(SUMMARY+" ORDER BY r.request_id DESC"); }
     public Map<String,Object> detail(long id) {
         var row=one(SUMMARY+" WHERE r.request_id=?",id);
@@ -103,6 +167,7 @@ public class AccessWorkflow {
         row.put("events",db.queryForList("SELECT actor,event_type,occurred_at FROM audit_log WHERE request_id=? ORDER BY audit_id",id));
         return row;
     }
+
     @Transactional
     public void decide(long id,String actor,String decision) {
         var row=one("SELECT status,requester FROM access_request WHERE request_id=? FOR UPDATE",id);
@@ -116,7 +181,27 @@ public class AccessWorkflow {
         else if (db.queryForObject("SELECT COUNT(*) FROM request_approval WHERE request_id=? AND decision='APPROVE'",Integer.class,id)==2)
             db.update("UPDATE access_request SET status='APPROVED' WHERE request_id=?",id);
         audit(id,actor,decision);
+
+        String requester = row.get("requester").toString();
+        if ("REJECT".equals(decision)) {
+            notifyUser(id, requester,
+                "NeuroForge | Request rejected #" + id,
+                "Access request #" + id + " has been rejected by " + actor + ".");
+        } else {
+            int approvedCount = db.queryForObject("""
+                SELECT COUNT(*) FROM request_approval
+                WHERE request_id=? AND decision='APPROVE'
+                """, Integer.class, id);
+            String message = approvedCount == 2
+                ? "Both approvals are complete. You may apply the change once the effective date arrives."
+                : "First approval completed. Waiting for the second approver.";
+            notifyUser(id, requester,
+                "NeuroForge | Approval update #" + id,
+                message + "\n\nRequest ID: " + id +
+                "\nApprover: " + actor + "\nApprovals: " + approvedCount + "/2");
+        }
     }
+
     @Transactional
     public void apply(long id,String actor) {
         var row=one("SELECT status,reviewed_snapshot FROM access_request WHERE request_id=? FOR UPDATE",id);
@@ -136,6 +221,37 @@ public class AccessWorkflow {
             p.get("target_role").asText(),p.get("manager").asText(),code);
         db.update("UPDATE access_request SET status='APPLIED',applied_at=CURRENT_TIMESTAMP(6) WHERE request_id=?",id);
         audit(id,actor,"APPLIED");
+
+        String subject = "NeuroForge | Access updated #" + id;
+        String body = """
+            Your access permissions have been updated.
+
+            Request ID: %d
+            Employee ID: %s
+            Action: %s
+            Target role: %s
+
+            Permissions granted:
+            %s
+
+            Permissions revoked:
+            %s
+
+            Permissions retained:
+            %s
+
+            Regards,
+            NeuroForge IAM
+            """.formatted(id, code, p.path("action").asText(),
+                p.path("target_role").asText("N/A"),
+                p.at("/proposed_permissions/grant"),
+                p.at("/proposed_permissions/revoke"),
+                p.at("/proposed_permissions/retain"));
+        var employeeAccounts = db.queryForList(
+            "SELECT username FROM app_user WHERE employee_code=?", String.class, code);
+        for (String username : employeeAccounts) {
+            notifyUser(id, username, subject, body);
+        }
     }
 
     public Map<String,Object> profile(String actor) {
