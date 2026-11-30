@@ -69,7 +69,7 @@ read -rs GMAIL_APP_PASSWORD
 export GMAIL_APP_PASSWORD
 ```
 
-On PowerShell 7 or newer:
+On PowerShell 7.1 or newer:
 
 ```powershell
 $env:GMAIL_APP_PASSWORD = Read-Host "Enter Gmail app password" -MaskInput

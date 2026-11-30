@@ -6,7 +6,7 @@ The current web flow includes password login, HR submission and apply, two disti
 
 The employee portal opens five individual demo apps from **My applications**. Each view follows the same authenticated employee profile through grants and revocations. Nikhitha reports completing the rejection, duplicate-approver, future-date and offboarding checks on her local installation.
 
-Gmail delivery is pending. When HR creates a new pending request, the integration owner should send its request number and review link to the two configured approver addresses after the transaction commits. Record delivery outcomes per recipient so retries avoid duplicate notifications. Verify receipt in both inboxes and opening the request from a signed-out browser. The current login returns to the queue, where the approver can open the request by number.
+The Gmail integration now attempts delivery after the database transaction commits. Submission email gives both configured approvers the request number to look up after signing in. The requesting HR operator receives approval progress and rejection notifications. The affected employee receives an access update after Apply. Automatic retries and persistent delivery tracking remain future work. See the [Gmail setup guide](../START_HERE.md#5-configure-gmail-for-the-notification-demo) and [mail verification steps](../backend/README.md#verify-email-notifications).
 
 This is the AI-service handoff as of 2026-11-21. It records implemented behavior
 and verified limits, not completion of the Java/React IAM application.

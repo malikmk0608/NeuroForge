@@ -158,7 +158,7 @@ Enter the generated app password when prompted.
 
 The credential is available only in the current terminal environment and its child processes.
 
-### Configure credentials on Windows (PowerShell 7+)
+### Configure credentials on Windows (PowerShell 7.1+)
 
 ```powershell
 $env:GMAIL_APP_PASSWORD = Read-Host "Enter Gmail app password" -MaskInput
