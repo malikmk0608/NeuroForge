@@ -1,204 +1,86 @@
 # NeuroForge
 
-NeuroForge manages employee access changes. HR reviews a plan, two different approvers decide, and HR applies the approved change. Employees can watch their permissions change in five demo apps. Spring Boot serves the React portals on port 8081, stores requests and audit events in MySQL, and calls a FastAPI/LangGraph planner on port 8012.
+NeuroForge is an identity and access management prototype for employee role changes and departures. Its operating principle is **AI proposes. Humans approve. Java executes.**
 
-## Set up the team project
+When an employee changes teams or leaves, someone must decide which permissions to add, remove, and keep. Manual reconciliation makes it easy to leave outdated access in place or remove access the employee still needs. NeuroForge compares current assignments with the target role policy, gives reviewers a versioned plan, and records the decision and execution in MySQL.
 
-| Your starting point | What to do |
+## Supported lifecycle operations
+
+| Lifecycle stage | Support |
 | --- | --- |
-| New laptop or a copy of the earlier AI-only prototype | Clone this repository. Install the Python dependencies in `ai-service/.venv`, initialize an empty MySQL database from `database/schema.sql` and `database/seed.sql`, build React, package Java, then run `start-portals.py --setup`. [First-time setup](START_HERE.md#first-time-setup) |
-| Existing clone with working MySQL portals | Stop the launcher, pull the update, rebuild React and the backend JAR, then start the launcher using your saved service password. The five employee screens use the existing database and accounts. [Update an existing installation](START_HERE.md#update-an-existing-installation) |
-| Already installed and built this version | Start the launcher and open the HR, approver, or employee portal. [Start the portals](START_HERE.md#run-the-three-login-portals) |
+| Joiner | The local seed and setup script provision demo accounts. Employee onboarding requests and automatic joiner provisioning are future work. |
+| Mover | HR can propose and apply permanent role changes, including promotions and demotions. Java reconciles the employee's permissions to the full target policy. |
+| Leaver | HR can propose offboarding. Apply revokes the employee's assigned permissions and marks the employee inactive. End-to-end offboarding verification is pending. |
 
-Each new database generates local passwords for one HR operator, two approvers and seven employee accounts. Manual planning works immediately. For natural-language prefill, set your own Groq key in the launcher terminal. Gmail notification delivery is pending. [Groq setup for the signed-in portal](START_HERE.md#optional-groq-prefill)
+HR reviews the Grant, Revoke, and Retain lists before submitting. Two distinct approver accounts must approve, and HR applies the change on or after its effective date. Employees can inspect their own access and see permission indicators across five mock application views. HR and approvers can review request activity and decisions.
 
-## What is working
+## Architecture
 
-- Role-change planning, including promotions, demotions, and no-change requests.
-- Offboarding plans that revoke all current permissions.
-- Sorted Grant / Revoke / Retain lists calculated with Python set operations.
-- Required effective date, justification, reporting manager, and assignment-type checks.
-- Explicit missing-detail questions and conflict detection.
-- Advisory risk suggestions with clear reasons; every change still requires two approvals.
-- Groq-powered interpretation with strict structured output and local validation;
-  OpenAI remains an optional alternative.
-- Local request form with employee names, draft review, risk reasons, and activity steps.
-- Editable mock defaults, request title,
-  priority, requester reference, business unit, and read-only employee role/department.
-- Optional **Describe the request → Use AI to fill form** workflow. The model fills
-  the form; the requester reviews it and completes missing details before generating
-  the final draft. Regular form entry needs no model key.
-- Authenticated submission, two-approver voting, an effective-date check on Apply, and a per-request audit timeline in the Java/MySQL portal.
-- Employee screens for Code Repository, Project Tracker, Team Directory, HR Portal and Finance & Expense. Each compares the required permission with the signed-in employee's current permissions and refreshes about every seven seconds.
-
-**Validation:** 68 automated tests pass. All eight synthetic live Groq cases passed
-in the final run; see [the saved results](docs/live-smoke-results.json). One initial
-polite role-change case over-clarified; the prompt was refined and the full suite
-rerun successfully. This is a smoke test, not proof of perfect language understanding.
-
-## Run the standalone Python planning form
-
-For a draft-only planner development session, start in `ai-service/`. The team setup above runs the complete signed-in workflow.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.lock.txt
-python -m uvicorn app.main:app --reload --port 8002
+```mermaid
+flowchart LR
+    Browser["React role portals"] -->|Session and CSRF| Java["Spring Boot and Spring Security"]
+    Java -->|Delegated planner call| Planner["FastAPI and LangGraph"]
+    Planner -->|Directory reads and reviewed submissions| Java
+    Planner -.->|Optional form interpretation| Model["Groq or OpenAI"]
+    Java -->|Queries and transactional updates| DB[("MySQL")]
+    Java -->|SMTP after commit| Gmail["Gmail"]
 ```
 
-Open [the request form](http://127.0.0.1:8002/) or
-[interactive API docs](http://127.0.0.1:8002/docs). On Windows, activate with
-`.venv\Scripts\activate` instead. Python 3.13 is the tested version.
+| Component | Technology and responsibility |
+| --- | --- |
+| Web portal | React, TypeScript, and Vite. Spring Boot serves the packaged frontend. |
+| Application backend | Java 21, Spring Boot, Spring Security, and Maven. Owns authentication, authorization, approval, persistence, audit, and Apply. |
+| Planner | Python, FastAPI, Pydantic, and LangGraph. Interprets a request, retrieves employee and policy data, compares permission sets, and generates a draft. |
+| Persistence | MySQL 8 and InnoDB store employees, login identities, policies, permissions, requests, decisions, and audit events. |
+| Notifications | Spring Boot Mail sends through Gmail SMTP with required STARTTLS. |
 
-Port 8002 is used for this local handoff to avoid the earlier demo server on 8000.
-The service can use port 8000 when it is free. Use the same port in the browser as
-in the server command. Different server processes have different key environments.
+### Planning and approval
 
-Mock mode prefills an editable role-change request automatically. Choose the
-request type and edit its details as needed. Demo effective dates
-use the next weekday in Asia/Kolkata; no date scheduling or approval is performed.
-The requester reference is labeled demo text and never supplies authentication.
-HTTP mode does not auto-populate synthetic demo values.
+1. HR selects an employee and enters the requested change. Optional natural-language prefill can call a configured model to extract form fields. Typed planning and default API planning are deterministic.
+2. Python looks up the employee and target policy through Java, then computes Grant, Revoke, and Retain. A draft can identify missing details or changes that make submission ineligible.
+3. HR submits the reviewed draft. Python recomputes it from fresh records, and Java independently revalidates the versions and permission delta before storing the request as `PENDING_APPROVAL`.
+4. Two distinct approvers review the snapshot. A rejection closes the request. The second approval moves it to `APPROVED`.
+5. HR applies the approved request when its effective date arrives. Java revalidates the plan, updates permissions and the employee record in one transaction, and records `APPLIED` and its audit event.
 
-Default `BACKEND_MODE=mock` uses seven synthetic employees and never submits,
-approves, applies, or persists access changes. No API key is required for manual
-form entry or deterministic planning. The local form has no production login.
+A committed submission triggers email to both configured approver accounts. The requesting HR operator receives progress and rejection emails. The affected employee receives an access update after Apply. Mail delivery happens after commit and is tracked in application logs. [Architecture and event flow](docs/ARCHITECTURE.md)
 
-## Where the Groq key is used
+### Security
 
-The key stays in the server environment. Selecting **Use AI to fill form** sends
-only the description and supplied request details to the configured provider.
-Groq extracts fields into typed JSON. Backend lookup and permission calculation
-then run in Python. No employee database records or policy tables are added to
-the model input, and no tools or permission-changing authority are given to it.
+Portal authentication uses sessions, PBKDF2 password hashes, CSRF protection, and role-based authorization. Java uses parameterized queries, a dedicated MySQL service account, row locks, version checks, and request idempotency to enforce the workflow. The planner uses delegated credentials for Java calls. [Controls, evidence, and gaps](docs/SECURITY.md)
 
-The regular **Generate access plan** form button sends typed fields and makes no
-model call. API clients can explicitly select the model with `use_model: true`.
-The form shows whether the current server has a provider configured; configuration
-is not a guarantee of provider availability. Review extracted fields before continuing.
+## Quick start
 
-Follow [Groq setup](docs/GROQ_SETUP.md) to enter the key privately, or
-[OpenAI setup](docs/MODEL_SETUP.md) for that alternative. Never commit real keys;
-`.env.example` documents variable names, `.env` is ignored, and automatic `.env`
-loading is not implemented. Provider selection is explicit; no silent fallback occurs.
+1. Install Java 21, Maven, Node.js with npm, Python, and MySQL 8.
+2. Clone `https://github.com/malikmk0608/NeuroForge.git` and select a branch containing the portal and Gmail implementation.
+3. Create the planner environment and initialize a fresh database or migrate an existing portal database.
+4. Build React with `npm --prefix frontend run build` after installing dependencies, then package Java with `mvn -f backend/pom.xml package`.
+5. Configure mail if needed. Run `backend/scripts/start-portals.py` with the planner virtual environment's Python. Use `--setup` for first-time account provisioning.
+6. Open [the local portal](http://localhost:8081). The launcher also runs the planner on loopback port 8012.
 
-## Workflow and ownership
+Follow the [installation walkthrough](START_HERE.md) for exact commands, migration, and first-time credentials.
 
-```text
-Interpret → Retrieve Employee → Compare Permissions → Create Plan
-```
+## Repository guide
 
-The graph stops when the requested employee/action/role needs clarification or a
-record/policy is missing. Once intent is clear, missing request metadata can still
-be shown alongside a draft. `extracted_details` supports partial form prefill.
+| Path | Contents |
+| --- | --- |
+| [frontend/](frontend/) | HR, approver, and employee portals and demo application screens |
+| [backend/](backend/) | Spring Boot application, configuration, and launcher |
+| [ai-service/](ai-service/) | Planner, standalone mock form, and Python tests |
+| [database/](database/) | Schema, seed, and email-column migration |
+| [docs/](docs/) | API references, architecture, data model, security, and verification |
 
-Java owns authentication, authorization, employee/policy data, request persistence,
-idempotency, two distinct approvals, Gmail, audit records, and applying changes.
-In the integrated application, React calls authenticated Java routes that delegate
-planning to Python. The standalone form directly calls Python only for this demo.
+- [Java portal, directory, and planner integration API](docs/PORTAL_API.md)
+- [FastAPI OpenAPI schema](docs/ai-service.openapi.json) and [local interactive API docs](http://127.0.0.1:8012/docs)
+- [Database model and migration](docs/DATABASE.md)
+- [Backend operations and mail details](backend/README.md)
+- [Groq setup](docs/GROQ_SETUP.md) and [OpenAI setup](docs/MODEL_SETUP.md)
 
-## API
+The [original planner handoff](docs/HANDOFF.md), [integration proposal](docs/BACKEND_CONTRACT.md), and [HTTP adapter notes](docs/BACKEND_SETUP.md) retain earlier design and testing context. Use the Java API reference and this branch's setup guide for current portal behavior.
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/health` | Service status, backend mode, non-secret model configuration |
-| GET | `/agent/form-options` | Employee/role choices and non-secret model configuration |
-| POST | `/agent/role-change` | Typed employee_code, target_role, and details → draft |
-| POST | `/agent/offboard` | Typed employee_code and details → offboarding draft |
-| POST | `/agent/plan` | Message, optional details, and use_model flag → interpretation/draft |
-| POST | `/agent/submit` | Revalidate reviewed plan and ask Java to persist PENDING_APPROVAL |
+## Verification and limitations
 
-Example typed request to `/agent/role-change`:
+Local integration testing reported successful role-based login, two-step approval, rejection, effective-date checks, role and permission updates, persistence, audit history, and real Gmail messages for each workflow stage. An employee call to the HR directory returned HTTP 403. Java compilation and Python syntax validation passed in that run. Earlier standalone Groq smoke results used synthetic mock records. Integrated live model inference and the full offboarding workflow remain pending. [Testing evidence and pending cases](docs/TESTING.md)
 
-```json
-{
-  "employee_code": "EF-1001",
-  "target_role": "MANAGER",
-  "request_context": {
-    "request_title": "Engineering leadership transition",
-    "priority": "NORMAL",
-    "requester_reference": "HR Operations (demo)",
-    "business_unit": "Engineering"
-  },
-  "details": {
-    "effective_date": "2026-11-23",
-    "justification": "Leading the engineering team.",
-    "manager": "EF-1002",
-    "assignment_type": "PERMANENT"
-  }
-}
-```
+The current build is a local prototype. The approver rule requires distinct accounts with the same approver authority. The mock applications show access indicators, and their backend-level authorization remains unverified. Mail has no automatic retries or persistent delivery record. Temporary access remains draft-only. The role-policy model treats target permissions as the complete entitlement set.
 
-Employee EF-1001 currently has the ENGINEER role. This draft grants REPORT_VIEW
-and TEAM_DIRECTORY, revokes GIT_READ and GIT_WRITE, and retains JIRA_EDIT and
-VPN_ACCESS. No current access changes while generating it.
-
-`request_context` is optional descriptive metadata preserved in the draft.
-Priority is urgency, independent of the computed risk suggestion. On HTTP
-submission, non-default context is forwarded to Java as `request_context`;
-Java must support this optional object and still derive the authenticated
-requester from the token rather than `requester_reference`.
-
-For message input, `/agent/plan` accepts:
-
-```json
-{
-  "message": "Could you give EF-1001 the MANAGER role?",
-  "use_model": true
-}
-```
-
-This calls the configured provider. `use_model` defaults to false; rule-based
-input supports direct role changes and offboarding. Details can be structured or
-explicitly marked clauses, such as `effective date: 2026-11-23; manager: EF-1002`.
-Names alone and ambiguous relative dates require clarification.
-
-## Java integration and submission
-
-The default mock service has submission disabled. In HTTP mode, each list/planning/
-submission call requires a backend-issued Bearer token forwarded to Java. Drafts
-need complete details, actual changes, supported assignment types, and versioned
-records before becoming eligible for submission.
-
-`POST /agent/submit` takes `{"plan": <reviewed plan>}` and an `Idempotency-Key`
-UUID header. It fetches fresh records and recomputes the plan without another
-model call. Stale/modified permissions or versions, incomplete details, no-change
-requests, and temporary assignments are blocked. Java must enforce authorization,
-atomic version checks, and durable idempotency itself. Only a matching
-PENDING_APPROVAL receipt with zero of two approvals is accepted.
-
-The portal launcher configures Java and Python together. Backend developers can also run the [directory integration check](backend/README.md#local-directory-integration-check) and consult the [planner-to-Java contract](docs/BACKEND_CONTRACT.md).
-
-## Tests and handoff
-
-Run these planner checks from `ai-service/` with its virtual environment active.
-
-```bash
-python -m unittest discover -s tests -v
-node --check app/static/app.js
-python scripts/export_openapi.py
-```
-
-Node builds the React portal and runs the optional standalone JavaScript syntax
-check. The Python tests use simulated model and Java responses. The opt-in
-`python scripts/live_smoke.py --run` sends eight synthetic fixtures to Groq through
-the local mock server. Without `--run`, it only prints the cases.
-
-- [Handoff and progress message](docs/HANDOFF.md): completed work and teammate responsibilities.
-- [Current API schema](docs/ai-service.openapi.json): generated from actual Python code.
-- [Groq setup](docs/GROQ_SETUP.md) and [OpenAI setup](docs/MODEL_SETUP.md): private local configuration.
-- [Backend setup](docs/BACKEND_SETUP.md) and [contract proposal](docs/BACKEND_CONTRACT.md): integration requirements.
-
-## Limits the team must know
-
-- ARCHIVE asks for clarification because record-retention/access semantics are undefined.
-- No server-side conversation history. The browser keeps extracted fields for the
-  current form; API clients resend complete request details.
-- TEMPORARY is metadata only and remains draft-only until expiry is implemented.
-- The report's key permission lists are treated as complete role policies. Exceptions
-  and separately granted entitlements are not modeled; confirm these with the backend team.
-- Risk classifications are demo heuristics, not an approved enterprise security policy.
-- Java provides local session login, approval, Apply and persistent audit records. Gmail delivery, production SSO, scheduled Apply and external IAM connectors remain future work.
-- Groq free-plan availability/rate limits depend on the account; failures return safe
-  messages and the manual form stays available.
+Planned work includes fresh-install testing on teammates' machines, a centralized four-laptop LAN demo, joiner workflows, approval-category enforcement, session invalidation on offboarding, temporary access expiry, richer audit records, notification retry and delivery tracking, and enterprise identity or application integration.

@@ -1,6 +1,6 @@
 # Start here: run NeuroForge locally
 
-Use this guide for the signed-in HR, approver and employee portals. All terminal blocks below start in the repository root (`NeuroForge-EL`) unless the step says otherwise. Each laptop runs its own local database.
+Use this guide for the signed-in HR, approver and employee portals. All terminal blocks below start in the repository root (`NeuroForge`) unless the step says otherwise. The default launcher runs against MySQL on the same machine.
 
 ## First-time setup
 
@@ -9,11 +9,11 @@ Use this guide for the signed-in HR, approver and employee portals. All terminal
 Install Git, Python 3.13 or 3.14, MySQL Server 8 with the `mysql` command-line client, a Java 21 JDK, Maven 3.6.3 or newer, and Node.js 22.12+ with npm (Node 24 also works). Set `JAVA_HOME` to your installed JDK directory. In a new terminal, check `java -version`, `mvn -v`, `mysql --version`, `node -v` and `npm -v`. Maven should report Java 21 or newer.
 
 ```bash
-git clone https://github.com/pabbisettynikhitha2007-ctrl/NeuroForge-EL.git
-cd NeuroForge-EL
+git clone https://github.com/malikmk0608/NeuroForge.git
+cd NeuroForge
 ```
 
-If you already cloned this repository, open its root folder. If you previously used the AI-only repository, clone this one alongside it.
+If you already cloned this repository, open its root folder. Use a revision containing the Gmail integration. To use the feature branch when it is available on your remote, run `git switch --track origin/feature/gmail-notifications` from a fresh clone.
 
 ### 2. Install the Python planner
 
@@ -58,7 +58,26 @@ mvn -f backend/pom.xml package
 
 Expect `BUILD SUCCESS` and `backend/target/backend-0.1.0.jar`. The JAR, `frontend/dist`, installed dependencies and local credentials are generated on each laptop.
 
-### 5. Provision accounts and start the portals
+### 5. Configure Gmail for the notification demo
+
+Use the configured sender account listed in the [backend configuration](backend/src/main/resources/application.properties). If the account supports app passwords, use an app password with 2-Step Verification enabled. Set the credential in the terminal running the launcher.
+
+On macOS or Linux in Bash or zsh, enter the password at the hidden prompt.
+
+```bash
+read -rs GMAIL_APP_PASSWORD
+export GMAIL_APP_PASSWORD
+```
+
+On PowerShell 7 or newer:
+
+```powershell
+$env:GMAIL_APP_PASSWORD = Read-Host "Enter Gmail app password" -MaskInput
+```
+
+Use an authorized MySQL administrator session to populate `app_user.email` for the HR, approver, and employee test accounts receiving mail. See [recipient configuration](backend/README.md#configure-recipient-addresses) for placeholder examples. Accounts with empty addresses are skipped. The portal workflow can be exercised without inbox verification.
+
+### 6. Provision accounts and start the portals
 
 On Windows:
 
@@ -84,18 +103,19 @@ Setup starts the app immediately. After `Started NeuroForgeApplication`, open [t
 
 ## Update an existing installation
 
-Use these steps for an ordinary clone of this repository with a working seeded portal. Run `git status` and save local work before updating. Stop the existing launcher with **Ctrl+C** so Maven can replace the JAR. From the repository root:
+Stop the launcher, check `git status`, and update your checkout to an intended revision containing Gmail notifications. Use an authorized MySQL account to back up the database before upgrading. Start the MySQL client from the repository root.
 
-```powershell
-git pull --ff-only origin main
-.\ai-service\.venv\Scripts\python.exe -m pip install -r ai-service/requirements.lock.txt
-npm --prefix frontend install
-npm --prefix frontend run build
-mvn -f backend/pom.xml package
-.\ai-service\.venv\Scripts\python.exe .\backend\scripts\start-portals.py
+```bash
+mysql -u root -p
 ```
 
-On macOS/Linux, use `ai-service/.venv/bin/python` for both Python commands and `backend/scripts/start-portals.py` for the launcher path. The five employee screens require a frontend and JAR rebuild. Existing portal installations use the same schema, employee records and passwords. Skip the SQL scripts and first-time provisioning for this update.
+```sql
+USE neuroforge;
+SOURCE database/migration_add_email.sql
+SHOW COLUMNS FROM app_user LIKE 'email';
+```
+
+This migration adds the nullable email column if needed. Existing passwords, employee permissions, requests, and audit history are preserved. Set recipient addresses and the sender environment variable as described in [Configure Gmail](#5-configure-gmail-for-the-notification-demo). Refresh the Python dependencies using the command in step 2, then repeat the frontend and Maven builds in step 4. Start the launcher normally with the existing MySQL service password. The migration assumes an existing seeded portal schema. [Database migration details](docs/DATABASE.md#email-column-migration)
 
 ## Run the three login portals
 
@@ -147,9 +167,9 @@ Open the [health endpoint](http://127.0.0.1:8012/health) and look for `"provider
 | Python planner tests | Run from `ai-service/` using `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. |
 | Standalone planner development | From `ai-service/` use its virtual environment to run `python -m uvicorn app.main:app --reload --port 8002`. This opens the draft-only form. |
 | Java directory integration | Follow the [directory check](backend/README.md#local-directory-integration-check). The signed-in portal gets its credentials through the launcher. |
-| Gmail integration owner | Connect a committed pending request to email delivery for both approvers. Verify both inboxes receive the same request number and review link. Gmail delivery is pending; the current portal works independently. |
+| Gmail notification check | Use the [mail walkthrough](backend/README.md#verify-email-notifications) with authorized demo inboxes. Submission mail provides a request number for lookup after signing in. |
 
-See the [handoff](docs/HANDOFF.md), [AI API schema](docs/ai-service.openapi.json), [Java contract](docs/BACKEND_CONTRACT.md), and [project instructions](AGENTS.md) before changing shared API fields. Each teammate uses their own GitHub access and local credentials.
+See the [handoff](docs/HANDOFF.md), [AI API schema](docs/ai-service.openapi.json), [current Java API](docs/PORTAL_API.md), and [project instructions](AGENTS.md) before changing shared API fields. Each teammate uses their own GitHub access and local credentials.
 
 ## Troubleshooting
 
@@ -160,4 +180,8 @@ See the [handoff](docs/HANDOFF.md), [AI API schema](docs/ai-service.openapi.json
 | Java reports `UnsupportedClassVersionError` | Point `JAVA_HOME` and the terminal's Java path at the installed JDK. Check both `java -version` and the Java version shown by `mvn -v`. |
 | Port 8012 or 8081 is in use | Return to the earlier launcher's terminal and press Ctrl+C before starting another copy. |
 | Groq configured but prefill fails | Read the message on the form. A rejected key needs a valid key in the launcher terminal and a restart. A rate-limit message requires waiting or using the manual form. |
+| Gmail notification is missing | Verify the intended account has a valid email address, the Java process inherited `GMAIL_APP_PASSWORD`, and Gmail SMTP is reachable. Check Java logs and the recipient spam folder. |
+| Planner health works but the portal reports an error | Confirm health reports `backend_mode: http`, check Java and planner logs, and restart both through the launcher. |
 | A teammate opens localhost and sees a different database | Each laptop's localhost serves that laptop's installation. Use separate browser profiles on the same machine for a shared local demo. |
+
+For standalone planner development, the default mock mode uses synthetic records. Its [interactive API docs](http://127.0.0.1:8002/docs) are available while the standalone server is running. [OpenAI setup](docs/MODEL_SETUP.md) is an alternative to Groq.
