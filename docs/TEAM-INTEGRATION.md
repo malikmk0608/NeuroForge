@@ -15,6 +15,18 @@ Use one team host for the signed-in React portal, Spring Boot, the HTTP-mode pla
    Share the printed HTTPS URL with the team. Leave the launcher and foreground Serve process running during the demo. Ctrl+C in the Serve terminal ends that forwarding session. Keep MySQL and the planner private to the host. For a shared deployment, the Gmail integration should build links using the shared portal URL.
 4. Give each person their assigned portal identity from the shared installation. Use separate credentials for HR, the two approvers and the employee. One submission should appear with the same request number in both approver queues. Verify 0/2, 1/2 and 2/2 on the same request. HR applies, then the employee sees the change on their own laptop. Record this separately from earlier tests on one computer.
 
+### Team demo progress
+
+Nikhitha tested the shared ngrok URL on the host laptop. Both approvers approved request #4 for Diya Menon (EF-1007). The employee portal still showed ENGINEER at 2/2 and showed the role change after HR applied it. The remaining sharing check is to have a teammate sign in from a second laptop and view the same request number. This can run independently of connector development.
+
+## First connector milestone
+
+For the GitHub pilot, the unit of approval is one employee's membership in one team in a test organization. Spring Boot should resolve the employee and team from explicit mappings when preparing the plan. Show the approver the GitHub account, organization, team and whether membership will be granted or removed.
+
+Freeze the operation in the reviewed request snapshot before either approval. Associate it with the request ID on submission. Store the employee code, provider connection ID, provider account ID, team ID, desired membership and mapping version alongside the existing employee and applicable policy versions. Display names help reviewers recognize the targets. Stable IDs identify them during execution. If a required identity or team mapping is missing, identify it during planning. If a mapping changes after review, require a fresh plan.
+
+The first backend test can use fixture IDs for a test account and team. Prepare a role change, inspect the same operation as both approvers, and verify that changing the account or team requires fresh approval. The subsequent Apply milestone adds durable execution jobs and provider verification.
+
 ## Provisioning milestones
 
 | Order | Deliverable | Evidence to collect |
