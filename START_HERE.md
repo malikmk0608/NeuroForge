@@ -2,6 +2,8 @@
 
 Use this guide for the signed-in HR, approver and employee portals. All terminal blocks below start in the repository root (`NeuroForge-EL`) unless the step says otherwise. Each laptop runs its own local database.
 
+For a multi-laptop team demo, run one shared installation and sign into it from each device. See [shared team setup and the provisioning roadmap](docs/TEAM-INTEGRATION.md).
+
 ## First-time setup
 
 ### 1. Install the tools and get the project
