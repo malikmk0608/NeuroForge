@@ -21,6 +21,8 @@ Nikhitha tested the shared ngrok URL on the host laptop. Both approvers approved
 
 ## First connector milestone
 
+Implemented on nikki as an opt-in fixture preview. The [walkthrough and isolated test](../START_HERE.md#try-the-github-membership-preview-on-nikki) use Ananya (EF-1005) and the engineering-readers team. Next, add durable Apply jobs and provider readback before enabling execution.
+
 For the GitHub pilot, the unit of approval is one employee's membership in one team in a test organization. Spring Boot should resolve the employee and team from explicit mappings when preparing the plan. Show the approver the GitHub account, organization, team and whether membership will be granted or removed.
 
 Freeze the operation in the reviewed request snapshot before either approval. Associate it with the request ID on submission. Store the employee code, provider connection ID, provider account ID, team ID, desired membership and mapping version alongside the existing employee and applicable policy versions. Display names help reviewers recognize the targets. Stable IDs identify them during execution. If a required identity or team mapping is missing, identify it during planning. If a mapping changes after review, require a fresh plan.

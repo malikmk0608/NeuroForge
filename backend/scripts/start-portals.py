@@ -113,6 +113,8 @@ def main():
     java_dir = Path(os.environ.get("JAVA_HOME") or Path.home() / ".jdks" / "openjdk-25")
     java = str(java_dir / "bin" / "java.exe") if (java_dir / "bin" / "java.exe").is_file() else shutil.which("java")
     python = ROOT / "ai-service/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.is_file() and sys.prefix != sys.base_prefix:
+        python = Path(sys.executable)
     jar = ROOT / "backend/target/backend-0.1.0.jar"
     if not java or not jar.is_file() or not python.is_file():
         sys.exit("Build the backend with the React frontend and install the AI-service environment first.")

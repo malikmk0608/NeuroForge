@@ -4,6 +4,9 @@ import java.security.Principal;
 import com.neuroforge.repository.DirectoryRepository;
 import java.util.*;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.neuroforge.service.*;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
@@ -15,7 +18,13 @@ public class PortalController {
     private final DirectoryRepository directory;
     private final PlannerBridge planner;
     private final AccessWorkflow workflow;
-    public PortalController(PlannerBridge planner, AccessWorkflow workflow, DirectoryRepository directory) { this.directory=directory; this.planner=planner; this.workflow=workflow; }
+    private final GitHubPreview github;
+    private final ObjectMapper json;
+    public PortalController(PlannerBridge planner, AccessWorkflow workflow, DirectoryRepository directory,
+                            GitHubPreview github, ObjectMapper json) {
+        this.directory=directory; this.planner=planner; this.workflow=workflow;
+        this.github=github; this.json=json;
+    }
 
     @GetMapping("/portal/session")
     Map<String,Object> session(Authentication auth, CsrfToken csrf) {
@@ -30,9 +39,15 @@ public class PortalController {
     @GetMapping("/portal/planner/form-options")
     ResponseEntity<String> options(Principal who) { return planner.forward(who.getName(),"form-options",null,null); }
     @PostMapping("/portal/planner/{route:role-change|offboard|plan|submit}")
-    ResponseEntity<String> plan(Principal who,@PathVariable String route,@RequestBody String body,
-            @RequestHeader(name="Idempotency-Key",required=false) UUID key) {
-        return planner.forward(who.getName(),route,body,key==null?null:key.toString());
+    ResponseEntity<?> plan(Principal who,@PathVariable String route,@RequestBody String body,
+            @RequestHeader(name="Idempotency-Key",required=false) UUID key) throws JsonProcessingException {
+        var response = planner.forward(who.getName(),route,body,key==null?null:key.toString());
+        if (!response.getStatusCode().is2xxSuccessful() || route.equals("submit")) return response;
+        var result = json.readTree(response.getBody());
+        if (result.path("plan") instanceof ObjectNode draft) {
+            draft.set("external_operations", github.resolve(draft.path("employee_code").asText(), draft.path("permissions")));
+        }
+        return ResponseEntity.ok(result);
     }
     @PostMapping("/api/access-requests") @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> create(Principal who,@RequestHeader("Idempotency-Key") UUID key,@RequestBody JsonNode plan) {

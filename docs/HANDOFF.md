@@ -1,5 +1,7 @@
 # NeuroForge AI service: implementation handoff
 
+On the nikki branch, Spring Boot can attach a fixture GitHub team membership to the integrated HR preview. Both approvers read the submitted snapshot. The planner forwards the reviewed operation on submission and Java independently checks it. External execution and durable jobs are the next milestone. See [the preview walkthrough](../START_HERE.md#try-the-github-membership-preview-on-nikki).
+
 **Workspace layout.** Run Python setup, tests, and scripts from `ai-service/`. Service-relative paths such as `app/` and `scripts/` below refer to that directory. Shared API contracts and saved smoke results are in the repository-level `docs/`.
 
 The current web flow includes password login, HR submission and apply, two distinct approver decisions, an audit trail and employee access refresh. Use the portal walkthrough in [START_HERE.md](../START_HERE.md). The sections below preserve the earlier Python handoff.

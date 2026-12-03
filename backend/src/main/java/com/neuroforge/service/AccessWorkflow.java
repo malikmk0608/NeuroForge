@@ -13,7 +13,10 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccessWorkflow {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    public AccessWorkflow(JdbcTemplate db, ObjectMapper json) { this.db=db; this.json=json; }
+    private final GitHubPreview github;
+    public AccessWorkflow(JdbcTemplate db, ObjectMapper json, GitHubPreview github) {
+        this.db=db; this.json=json; this.github=github;
+    }
 
     private static void check(boolean ok, String message) {
         if (!ok) throw new ResponseStatusException(HttpStatus.CONFLICT, message);
@@ -73,6 +76,7 @@ public class AccessWorkflow {
             id=((Number)prior.getFirst().get("request_id")).longValue();
         } else {
             validate(plan);
+            github.verify(plan);
             LocalDate effective=date(plan);
             check(!effective.isBefore(today()),"Select today or a future effective date.");
             db.update("""
@@ -105,12 +109,16 @@ public class AccessWorkflow {
     }
     @Transactional
     public void decide(long id,String actor,String decision) {
-        var row=one("SELECT status,requester FROM access_request WHERE request_id=? FOR UPDATE",id);
+        var row=one("SELECT status,requester,reviewed_snapshot FROM access_request WHERE request_id=? FOR UPDATE",id);
         check("PENDING_APPROVAL".equals(row.get("status")),"This request is no longer pending.");
         check(!actor.equals(row.get("requester")),"Requesters cannot approve their own change.");
         check(List.of("APPROVE","REJECT").contains(decision),"Choose approve or reject.");
         check(db.queryForList("SELECT approver FROM request_approval WHERE request_id=? AND approver=?",id,actor).isEmpty(),
             "You have already decided on this request.");
+        if (decision.equals("APPROVE")) {
+            var snapshot = parse(row.get("reviewed_snapshot"));
+            if (snapshot.has("external_operations")) github.verify(snapshot);
+        }
         db.update("INSERT INTO request_approval(request_id,approver,decision) VALUES(?,?,?)",id,actor,decision);
         if (decision.equals("REJECT")) db.update("UPDATE access_request SET status='REJECTED' WHERE request_id=?",id);
         else if (db.queryForObject("SELECT COUNT(*) FROM request_approval WHERE request_id=? AND decision='APPROVE'",Integer.class,id)==2)
@@ -125,6 +133,10 @@ public class AccessWorkflow {
         var p=parse(row.get("reviewed_snapshot"));
         check(!date(p).isAfter(today()),"The effective date has not arrived.");
         validate(p);
+        if (p.has("external_operations")) {
+            github.verify(p);
+            check(p.get("external_operations").isEmpty(), "GitHub execution is pending implementation. This request remains approved.");
+        }
         String code=p.get("employee_code").asText();
         for (var permission:p.at("/proposed_permissions/revoke"))
             db.update("DELETE FROM employee_permission WHERE employee_code=? AND permission_code=?",code,permission.asText());

@@ -119,6 +119,23 @@ On macOS/Linux run `ai-service/.venv/bin/python backend/scripts/start-portals.py
 
 Employee accounts can open **Code Repository, Project Tracker, Team Directory, HR Portal, and Finance & Expense**. HR Portal displays the employee's own record. The other four use sample app content.
 
+## Try the GitHub membership preview on nikki
+
+Build React and package the backend using step 4. Stop any portal launcher already using ports 8081 and 8012. In PowerShell, from the nikki checkout, run:
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = 'github-preview'
+.\ai-service\.venv\Scripts\python.exe .\backend\scripts\start-portals.py
+```
+
+You can also invoke the launcher using another NeuroForge virtual environment with the same planner dependencies. Use your existing MySQL service password. This feature uses the existing reviewed snapshot JSON column and requires no database migration or reseeding.
+
+Sign in to port 8081 as HR and choose Ananya Rao (EF-1005). If she is an Engineer, request a permanent move to Manager. If she is a Manager, request Engineer access. Generate the plan and find **GitHub team membership**. The fixture identifies account **ananya-demo** and team **neuroforge-demo/engineering-readers**. Submit the request and open the same request number as each approver. The reviewed membership should match the HR preview. After two approvals, external requests stay **APPROVED** with Apply disabled. You can still apply local-only changes such as Finance to HR.
+
+The preview profile manages changes to GIT_READ. It includes a fixture account mapping only for EF-1005. Other employees who need GIT_READ added or removed will receive a missing-mapping message. To restore ordinary demo planning, stop the launcher, run `Remove-Item Env:SPRING_PROFILES_ACTIVE`, and restart. Previously reviewed external requests remain protected.
+
+For the isolated regression check, set JAVA_HOME, add the MySQL 8 server bin directory to PATH, build the JAR, and run `.\ai-service\.venv\Scripts\python.exe backend/scripts/test-github-preview.py`. It creates a temporary MySQL instance, starts both services on separate loopback ports, and tests the signed-in portal APIs.
+
 ## Optional Groq prefill
 
 Manual form entry works as soon as the portals start. For **Describe the request > Use AI to fill form**, use your own Groq key on the machine running the planner. Stop the launcher, then set the variables in the terminal you will restart it from. In Windows PowerShell, run this line on its own and paste the key at the hidden prompt:

@@ -89,6 +89,23 @@ class RiskSuggestion(BaseModel):
     rules_version: Literal["demo-v1"] = "demo-v1"
 
 
+class GitHubMembership(BaseModel):
+    """Reviewed portal metadata. Spring resolves and verifies the authoritative mapping."""
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["GITHUB"]
+    employee_code: str
+    permission: Literal["GIT_READ"]
+    membership: Literal["PRESENT", "ABSENT"]
+    connection_id: str
+    organization: str
+    team_id: str
+    team: str
+    account_id: str
+    account: str
+    mapping_version: str
+
+
 class AccessPlan(BaseModel):
     status: Literal["DRAFT"] = "DRAFT"
     employee_code: str
@@ -99,6 +116,7 @@ class AccessPlan(BaseModel):
     expected_employee_version: int | None = Field(default=None, ge=1, strict=True)
     expected_policy_version: int | None = Field(default=None, ge=1, strict=True)
     permissions: PermissionChanges
+    external_operations: list[GitHubMembership] | None = None
     has_changes: bool
     risk_suggestion: RiskSuggestion
     required_approvals: Literal[2] = 2

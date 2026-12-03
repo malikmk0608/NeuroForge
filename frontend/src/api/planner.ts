@@ -10,6 +10,19 @@ export interface Options {
   backend_mode: string
   model: { configured: boolean; provider: string }
 }
+export interface GitHubMembership {
+  provider: 'GITHUB'
+  employee_code: string
+  permission: 'GIT_READ'
+  membership: 'PRESENT' | 'ABSENT'
+  connection_id: string
+  organization: string
+  team_id: string
+  team: string
+  account_id: string
+  account: string
+  mapping_version: string
+}
 export interface Result {
   message: string
   current_employee: Employee | null
@@ -28,6 +41,7 @@ export interface Result {
     has_changes: boolean
     request_context: { request_title: string; priority: string; business_unit?: string; requester_reference?: string }
     permissions: Record<'grant' | 'revoke' | 'retain', string[]>
+    external_operations?: GitHubMembership[] | null
     clarification_questions: string[]
     risk_suggestion: { level: string; reasons: string[] }
   }

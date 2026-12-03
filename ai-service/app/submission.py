@@ -50,6 +50,8 @@ async def submit_reviewed_plan(backend, reviewed: AccessPlan, idempotency_key: U
         payload["expected_policy_version"] = fresh.expected_policy_version
     else:
         payload["assignment_type"] = None
+    if reviewed.external_operations is not None:
+        payload["external_operations"] = [op.model_dump() for op in reviewed.external_operations]
     if fresh.request_context.model_dump(exclude_defaults=True):
         # Descriptive fields only; Java still derives the requester from the token.
         payload["request_context"] = fresh.request_context.model_dump()

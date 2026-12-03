@@ -1,4 +1,5 @@
 import type { Result } from '../../api/planner'
+import GitHubChanges from './GitHubChanges'
 
 interface PlanPreviewProps {
   result: Result | null
@@ -22,6 +23,7 @@ export default function PlanPreview({ result, status, busy, onSubmit }: PlanPrev
       <div className="approval-note"><strong>Suggested risk · {plan.risk_suggestion.level}</strong><ul>{plan.risk_suggestion.reasons.map(r => <li key={r}>{r}</li>)}</ul>Every change requires two approvals.</div>
       {plan.clarification_questions.length > 0 && <p className="notice">{plan.clarification_questions.join(' ')}</p>}
       <div className="approval-note">Draft · No approvals recorded</div>
+      <GitHubChanges operations={plan.external_operations}/>
       {onSubmit && <button type="button" disabled={busy || !plan.ready_for_submission} onClick={onSubmit}>Submit for approval</button>}
       <details><summary>View activity</summary><ol>{result.activity_steps.map((s,i) => <li key={i}>{s.message}</li>)}</ol></details>
     </> : <div id="empty-state"><h3>A clear view of every change</h3><p>Complete the form to preview granted, revoked, and retained permissions.</p><div className="approval-note">Two approvals are required before access can change.</div></div>}

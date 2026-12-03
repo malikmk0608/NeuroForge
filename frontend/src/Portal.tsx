@@ -2,6 +2,7 @@ import type { Employee } from './api/planner'
 import { useEffect, useState, type FormEvent } from 'react'
 import { portal, session, message, type Detail, type EmployeeProfile, type Entry, type Session } from './api/portal'
 import CreateRequest from './pages/hr/CreateRequest'
+import GitHubChanges from './components/hr/GitHubChanges'
 import { applications, ApplicationScreen, DemoAppCard } from './components/employee/DemoAppCard'
 
 function useLocation() {
@@ -85,11 +86,12 @@ function Review({ id, user }: {id:string; user:Session}) {
     <p>{request.name} ({request.employee_code}) · {request.plan.current_role} → {request.target_role || 'Offboarded'}</p>
     <p>{request.plan.justification}</p><p>Effective {request.effective_date} · Manager {request.plan.manager} · Submitted by {request.requester}</p>
     {['grant','revoke','retain'].map(group=><p key={group}><strong>{group.toUpperCase()}</strong> · {request.plan.proposed_permissions[group].join(', ') || 'None'}</p>)}
+    <GitHubChanges operations={request.plan.external_operations}/>
     <h3>Activity</h3><ol>{request.events.map((v,i)=><li key={i}>{v.actor} · {v.event_type} · {new Date(v.occurred_at).toLocaleString()}</li>)}</ol>
     {user.role==='APPROVER' && request.status==='PENDING_APPROVAL' && (request.events.some(v=>v.actor===user.username && v.event_type==='APPROVE')
       ? <p>Your approval is recorded. A different approver must decide next.</p> :
       <div className="actions"><button disabled={busy} onClick={()=>act('APPROVE')}>Approve</button><button className="reject" disabled={busy} onClick={()=>act('REJECT')}>Reject</button></div>)}
-    {user.role==='HR' && request.status==='APPROVED' && <button disabled={busy} onClick={()=>act('APPLY')}>Apply change</button>}
+    {user.role==='HR' && request.status==='APPROVED' && <button disabled={busy || !!request.plan.external_operations?.length} onClick={()=>act('APPLY')}>Apply change</button>}
     </section>}</main>
 }
 

@@ -8,6 +8,12 @@ still use `MockEmployeeBackend`. See BACKEND_SETUP.md for explicit HTTP mode.
 
 ## Responsibility split
 
+### GitHub preview extension on nikki
+
+Successful integrated planning responses carry `plan.external_operations` (an array). The standalone planner can return null. On submission Python forwards a supplied array to Java along with the freshly validated permission delta. Each GitHub item contains `provider`, `connection_id`, `employee_code`, `account_id`, `account`, `organization`, `team_id`, `team`, `permission`, `membership` (PRESENT or ABSENT) and `mapping_version`. Java compares every field to the configured mapping and validates the underlying permission delta against MySQL. Both approvers read the same saved JSON from the request detail endpoint.
+
+Approval of a stale mapping returns 409. HR must submit a newly reviewed request. Apply for an external operation returns 409 pending the execution milestone. Older stored plans without the field retain their local workflow.
+
 | Component | Owns |
 | --- | --- |
 | React | Employee selection, request fields, draft display, progress display |
