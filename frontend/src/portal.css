@@ -1,0 +1,349 @@
+.portal-ui {
+  --portal-ink: #16223e;
+  --portal-navy: #121d35;
+  --portal-blue: #2345cd;
+  --portal-blue-dark: #1836a4;
+  --portal-lime: #dff879;
+  --portal-paper: #fff;
+  --portal-base: #f1f4fa;
+  --portal-line: #d4dfef;
+  --portal-muted: #475775;
+  --portal-focus: #4c68e0;
+  min-height: 100vh;
+  background: var(--portal-base);
+  color: var(--portal-ink);
+}
+
+.portal-ui header {
+  min-height: 70px;
+  height: auto;
+  gap: 14px;
+  padding: 12px max(24px, calc((100vw - 1160px) / 2));
+  background: var(--portal-navy);
+  color: #e2e9fb;
+  border-color: #33446a;
+}
+
+.portal-ui header .brand { color: #fff; letter-spacing: -.045em; }
+.portal-ui header .actions { min-width: 0; font-size: .88rem; }
+.portal-ui header .actions span { overflow-wrap: anywhere; }
+.portal-ui header button {
+  background: transparent;
+  border: 1px solid #657aa4;
+  padding: 8px 13px;
+}
+.portal-ui header button:not(:disabled):hover { background: #2b3b5e; }
+
+.portal-mark {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  gap: 3px;
+  width: 27px;
+  height: 24px;
+  flex: none;
+  transform: skewY(-24deg);
+}
+.portal-mark i { height: 13px; background: var(--portal-lime); }
+.portal-mark i:nth-child(2) { height: 21px; }
+.portal-mark i:nth-child(3) { align-self: end; }
+
+.portal-ui main { max-width: 1216px; }
+.portal-ui main a:not(.action):not(.app-link) { color: var(--portal-blue-dark); text-underline-offset: 4px; }
+.portal-ui h1 { font-weight: 800; letter-spacing: -.06em; }
+.portal-ui main > h1, .portal-ui .intro h1 {
+  font-size: clamp(2.15rem, 5vw, 3.5rem);
+  line-height: 1.06;
+  margin-bottom: 19px;
+}
+.portal-ui .eyebrow { color: var(--portal-blue-dark); font-family: ui-monospace, Consolas, monospace; }
+.portal-ui .intro > p:last-child { color: var(--portal-muted); }
+.portal-ui .card {
+  background: var(--portal-paper);
+  border-color: var(--portal-line);
+  border-radius: 8px;
+  box-shadow: 0 4px 12px #172c5409;
+}
+.portal-ui .card-heading { flex-wrap: wrap; }
+.portal-ui button, .portal-ui .action { background: var(--portal-blue); border-radius: 5px; }
+.portal-ui button:not(:disabled):hover, .portal-ui .action:hover { background: var(--portal-blue-dark); }
+.portal-ui button.reject { background: #96374f; }
+.portal-ui button.reject:not(:disabled):hover { background: #7f2a40; }
+.portal-ui input, .portal-ui select, .portal-ui textarea { border-color: #aabbd9; border-radius: 5px; }
+.portal-ui :is(input, select, textarea):focus { outline: 2px solid var(--portal-focus); border-color: var(--portal-blue); }
+.portal-ui :is(button, a, summary):focus-visible { outline: 2px solid var(--portal-focus); }
+.portal-ui header :focus-visible { outline-color: var(--portal-lime); }
+.portal-ui .tag { color: #354975; background: #ebf0fa; font-weight: 650; }
+.portal-ui .tag[data-request-status="PENDING_APPROVAL"] { color: #724d13; background: #fdf1d8; }
+.portal-ui .tag:is([data-request-status="APPROVED"], [data-request-status="APPLIED"]) { color: #245d45; background: #e8f4eb; }
+.portal-ui .tag[data-request-status="REJECTED"] { color: #8b344e; background: #fbecf1; }
+.portal-ui .ai-assistant, .portal-ui .approval-note { background: #eef3ff; border-color: #d0ddf6; color: #293f6e; }
+.portal-ui .ai-assistant .hint, .portal-ui .approval-note p { color: var(--portal-muted); }
+.portal-ui .plan-icon { color: var(--portal-blue); background: #eef2ff; border-color: #cad7fb; }
+.portal-ui .requests li { border-color: var(--portal-line); }
+.portal-ui .app-link { border-color: var(--portal-line); }
+.portal-ui .app-link:hover { border-color: var(--portal-focus); background: #f0f4ff; }
+.portal-ui .app-link h3 span { color: var(--portal-blue-dark); }
+.portal-ui .employee-app { max-width: 940px; }
+
+.review-permissions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 24px 0;
+}
+.review-permission {
+  margin: 0;
+  padding: 12px 14px;
+  background: #f4f6fb;
+  border: 1px solid var(--portal-line);
+  border-radius: 5px;
+}
+.review-permission.grant { background: #eff7f1; border-color: #c9e2d1; }
+.review-permission.revoke { background: #fdf1f4; border-color: #efd3dd; }
+.review-permission strong { font-size: .82rem; }
+.review-permission > span:last-child {
+  font: .875rem/1.6 ui-monospace, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.portal-unauthenticated {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 32px 22px;
+  background: #eaf0fb;
+}
+.portal-ui .portal-entry.login {
+  grid-template-columns: minmax(212px, 31%) minmax(0, 1fr);
+  width: min(100%, 910px);
+  min-height: 510px;
+}
+.portal-ui .login .card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: clamp(24px, 5vw, 55px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.portal-ui .login h1 { font-size: clamp(2.4rem, 5.5vw, 3.65rem); line-height: 1.06; margin: 0; }
+.portal-ui .login .card > p { color: var(--portal-muted); margin: 11px 0 24px; }
+.portal-ui .login input { background: #f9fbff; min-height: 45px; }
+.portal-ui .login-submit { width: 100%; min-height: 46px; margin-top: 25px; }
+.portal-ui .login .card > [role="alert"] {
+  padding: 10px 12px;
+  margin: 14px 0 0;
+  color: #8b344e;
+  background: #fbecf1;
+  border-radius: 5px;
+}
+.portal-ui .login .card > .login-status { margin: 14px 0 0; font-size: .9rem; }
+.login-connection {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 5px;
+  color: #354975;
+  background: #eef3ff;
+  font-size: .9rem;
+}
+.login-connection p { margin: 0 0 8px; }
+.portal-ui .login-connection button {
+  margin: 0;
+  padding: 7px 12px;
+  color: var(--portal-blue-dark);
+  border: 1px solid #aabbd9;
+  background: var(--portal-paper);
+}
+.portal-ui .login-connection button:not(:disabled):hover { background: #e3ebff; }
+
+@media (max-width: 650px) {
+  .portal-ui header { padding-inline: 15px; }
+  .portal-ui header .actions { gap: 8px; }
+  .review-permissions { grid-template-columns: 1fr; gap: 8px; }
+}
+
+.portal-ui .portal-entry {
+  display: grid;
+  grid-template-columns: minmax(212px, 21.5%) minmax(0, 1fr);
+  width: min(100%, 1320px);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--portal-paper);
+  border: 1px solid #aebfdb;
+  border-radius: 18px;
+  box-shadow: 0 8px 24px #1b36560b;
+}
+
+.portal-entry-brand {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-start;
+  padding: clamp(22px, 3vw, 36px);
+  background: linear-gradient(154deg, var(--portal-navy) 12%, #1a2d69 56%, var(--portal-blue));
+}
+.portal-entry-brand .brand {
+  gap: 12px;
+  color: var(--portal-paper);
+  font-size: clamp(1.25rem, 2vw, 1.75rem);
+  font-weight: 800;
+  letter-spacing: -.048em;
+}
+.portal-entry-decoration {
+  position: absolute;
+  z-index: -1;
+  inset: 50% 11% auto;
+  transform: translateY(-50%);
+  color: #6387fe;
+}
+.portal-entry-decoration::before {
+  position: absolute;
+  content: "";
+  inset: -8% 4%;
+  background-image: linear-gradient(#658aff30 1px, transparent 1px),
+    linear-gradient(90deg, #658aff30 1px, transparent 1px);
+  background-size: 24px 24px;
+  mask-image: radial-gradient(ellipse, #000 30%, transparent 76%);
+}
+.portal-entry-decoration svg {
+  position: relative;
+  display: block;
+  width: 100%;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.portal-entry-trace-accent { stroke: var(--portal-lime); stroke-width: 2.8; }
+
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: clamp(12px, 1.65vw, 24px);
+  list-style: none;
+  margin: 0;
+  padding: clamp(16px, 2.25vw, 32px);
+}
+.role-grid li { display: flex; min-width: 0; margin: 0; }
+.portal-ui main.role-picker a.role-card {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: clamp(198px, 27svh, 244px);
+  padding: clamp(16px, 2.1vw, 28px);
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--portal-paper);
+  border: 1px solid #b9c7dd;
+  border-radius: 12px;
+  color: var(--portal-navy);
+  text-decoration: none;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+.portal-ui main.role-picker a.role-card[data-role="engineer"] {
+  background: #f0f5ff;
+  border-color: #a8baf0;
+}
+.portal-ui main.role-picker a.role-card:is(:hover, :focus-visible) {
+  background: #e9f0ff;
+  border-color: var(--portal-blue);
+}
+.portal-ui main.role-picker a.role-card:focus-visible { outline-offset: -3px; }
+.role-card-icon,
+.role-card-next {
+  display: grid;
+  place-items: center;
+  color: var(--portal-blue);
+}
+.role-card-icon {
+  width: clamp(44px, 5.35vw, 66px);
+  aspect-ratio: 1;
+  margin-bottom: clamp(10px, 1.3vw, 16px);
+  border-radius: 11px;
+  background: #e7eeff;
+}
+.role-card-icon svg,
+.role-card-next svg {
+  width: 56%;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.role-card-next {
+  position: absolute;
+  top: clamp(16px, 2.1vw, 28px);
+  right: clamp(16px, 2.1vw, 28px);
+  width: clamp(32px, 4vw, 47px);
+  aspect-ratio: 1;
+  color: var(--portal-navy);
+  border: 1px solid #9baac4;
+  border-radius: 8px;
+  transition: transform .16s ease;
+}
+.role-card:is(:hover, :focus-visible) .role-card-next {
+  color: var(--portal-blue-dark);
+  border-color: var(--portal-focus);
+  transform: translateX(2px);
+}
+.role-card strong {
+  font-size: clamp(1.12rem, 2.2vw, 1.72rem);
+  font-weight: 800;
+  letter-spacing: -.04em;
+  line-height: 1.15;
+}
+.role-card-description {
+  margin-top: 6px;
+  color: var(--portal-muted);
+  font-size: clamp(.875rem, 1.35vw, 1.02rem);
+  line-height: 1.4;
+}
+.role-card-traces {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: clamp(10px, 1.6vw, 20px);
+  width: min(28%, 124px);
+  stroke: #bacbf6;
+  stroke-width: 1.35;
+}
+
+.login-back { align-self: flex-start; margin-bottom: 16px; font-size: .86rem; }
+.login-role {
+  align-self: flex-start;
+  margin-bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #ebf0ff;
+  color: var(--portal-blue-dark);
+  font-size: .86rem;
+  font-weight: 700;
+}
+
+@media (max-width: 760px) {
+  .portal-unauthenticated { padding: 20px 14px; }
+  .portal-ui .portal-entry { grid-template-columns: 1fr; border-radius: 14px; }
+  .portal-ui .portal-entry.login { grid-template-columns: 1fr; width: min(100%, 520px); min-height: 0; }
+  .portal-ui .login .card { padding: 27px 24px 32px; }
+  .portal-entry-brand {
+    align-items: center;
+    min-height: 82px;
+    padding: 18px;
+    overflow: hidden;
+  }
+  .portal-entry-decoration { inset: 50% 5% auto auto; width: min(35%, 180px); }
+  .role-grid { grid-template-columns: 1fr; gap: 10px; padding: 12px; }
+  .portal-ui main.role-picker a.role-card { min-height: 132px; }
+  .role-card-traces { bottom: 8px; width: min(22%, 92px); opacity: .68; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portal-ui main.role-picker a.role-card, .role-card-next { transition: none; }
+}

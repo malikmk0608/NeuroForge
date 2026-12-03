@@ -4,6 +4,7 @@ import { portal, session, message, type Detail, type EmployeeProfile, type Entry
 import CreateRequest from './pages/hr/CreateRequest'
 import ExternalChanges from './components/hr/ExternalChanges'
 import { applications, ApplicationScreen, DemoAppCard } from './components/employee/DemoAppCard'
+import './portal.css'
 
 function useLocation() {
   const [route, setRoute] = useState(location.hash.slice(1))
@@ -15,32 +16,154 @@ function useLocation() {
   return route
 }
 
-function Login({ reload }: { reload: () => Promise<void> }) {
-  const [error,setError] = useState('')
-  const [busy,setBusy] = useState(false)
-  async function login(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const fields = new FormData(e.currentTarget)
-    setBusy(true); setError('')
+function BrandMark() {
+  return <span className="portal-mark" aria-hidden="true"><i /><i /><i /></span>
+}
+
+const signInRoles = [
+  {
+    id: 'engineer',
+    name: 'Engineer',
+    description: 'View your permissions and access requests.',
+    username: '',
+  },
+  {
+    id: 'hr',
+    name: 'HR Operations',
+    description: 'Create requests and apply approved changes.',
+    username: 'hr.operations',
+  },
+  {
+    id: 'department-approver',
+    name: 'Department Approver',
+    description: 'Review employee role changes.',
+    username: 'department.approver',
+  },
+  {
+    id: 'security-approver',
+    name: 'Security Approver',
+    description: 'Review proposed grants and revocations.',
+    username: 'security.approver',
+  },
+] as const
+
+type SignInRole = (typeof signInRoles)[number]
+
+const roleIcons: Record<SignInRole['id'], string> = {
+  engineer: 'm4 7 6 5-6 5m9 0h7',
+  hr: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm10 5h5m-5 4h5m-8 2a3 3 0 0 0-6 0m5-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  'department-approver': 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8L14 2Zm0 0v6h6M8 15l3 3 5-5',
+  'security-approver': 'm12 2 9 4v6c0 5-4 8-9 10-5-2-9-5-9-10V6l9-4Zm0 11v3m2-5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+}
+
+function PortalEntryBrand() {
+  return <div className="portal-entry-brand">
+    <span className="brand"><BrandMark />NeuroForge</span>
+    <div className="portal-entry-decoration" aria-hidden="true">
+      <svg viewBox="0 0 240 130" fill="none">
+        <path d="M1 90h75q8 0 14-6l22-22q6-6 14-6h48q8 0 14-6l12-12q6-6 14-6h25M1 112h81q8 0 14-6l22-22q6-6 14-6h47q8 0 14-6l12-12q6-6 14-6h20" />
+        <path className="portal-entry-trace-accent" d="M130 56h42" />
+      </svg>
+    </div>
+  </div>
+}
+
+function RolePicker() {
+  return <div className="portal-ui portal-unauthenticated">
+    <main className="portal-entry role-picker" aria-label="NeuroForge portal roles">
+      <PortalEntryBrand />
+      <ul className="role-grid">
+        {signInRoles.map(role => <li key={role.id}>
+          <a className="role-card" data-role={role.id} href={'#sign-in/' + role.id}>
+            <span className="role-card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d={roleIcons[role.id]} /></svg>
+            </span>
+            <span className="role-card-next" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6" /></svg>
+            </span>
+            <strong>{role.name}</strong>
+            <span className="role-card-description">{role.description}</span>
+            <svg className="role-card-traces" aria-hidden="true" viewBox="0 0 130 45" fill="none">
+              <path d="M8 29h39q5 0 9-4l15-15q4-4 9-4h50M1 43h48q5 0 9-4l15-15q4-4 9-4h48" />
+            </svg>
+          </a>
+        </li>)}
+      </ul>
+    </main>
+  </div>
+}
+
+function Login({ role, canSubmit, connectionFailed, reload }: {
+  role: SignInRole;
+  canSubmit: boolean;
+  connectionFailed: boolean;
+  reload: () => Promise<Session | undefined>;
+}) {
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const isEmployee = role.id === 'engineer'
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canSubmit || busy) return
+
+    const fields = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
     try {
-      await portal('login', { method:'POST', body:new URLSearchParams({
-        username:String(fields.get('username')).trim(), password:String(fields.get('password')) }) })
-      location.hash = ''
-      await reload()
-    } catch(e) { setError(message(e)) } finally { setBusy(false) }
+      await portal('login', {
+        method: 'POST',
+        body: new URLSearchParams({
+          username: String(fields.get('username')).trim(),
+          password: String(fields.get('password')),
+        }),
+      })
+      const current = await reload()
+      if (current && !current.role) setError('Your sign-in session could not be confirmed. Please try again.')
+    } catch (failure) {
+      setError(message(failure))
+    } finally {
+      setBusy(false)
+    }
   }
-  return <main className="login"><section className="card"><p className="eyebrow">NEUROFORGE</p><h1>Sign in</h1>
-    <p>Use your HR, approver, or employee account.</p><form onSubmit={login}>
-    <label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required autoFocus/>
-    <label htmlFor="password">Password</label><input id="password" type="password" name="password" autoComplete="current-password" required/>
-    <button disabled={busy}>Sign in</button></form>{error && <p role="alert">{error}</p>}</section></main>
+
+  async function retryConnection() {
+    setRetrying(true)
+    await reload()
+    setRetrying(false)
+  }
+
+  return <main className="portal-entry login">
+    <PortalEntryBrand />
+    <section className="card" aria-labelledby="login-title">
+      <a href="#" className="login-back">Back to roles</a>
+      <span className="login-role">{role.name}</span>
+      <h1 id="login-title">Sign in</h1>
+      <p>{isEmployee ? 'Enter your employee ID and password.' : 'Enter your NeuroForge username and password.'}</p>
+      <form onSubmit={login}>
+        <label htmlFor="username">{isEmployee ? 'Employee ID' : 'Username'}</label>
+        <input id="username" name="username" autoComplete="username" defaultValue={role.username} required autoFocus={isEmployee} />
+        <label htmlFor="password">Password</label>
+        <input id="password" type="password" name="password" autoComplete="current-password" required autoFocus={!isEmployee} />
+        <button className="login-submit" disabled={!canSubmit || busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      </form>
+      {connectionFailed ? <div className="login-connection">
+        <p role="alert">Could not connect to NeuroForge. Check that the portal service is running, then try again.</p>
+        <button type="button" disabled={retrying} onClick={retryConnection}>
+          {retrying ? 'Reconnecting…' : 'Retry connection'}
+        </button>
+      </div> : !canSubmit && <p className="login-status" role="status">Connecting to NeuroForge…</p>}
+      {error && !connectionFailed && <p role="alert">{error}</p>}
+    </section>
+  </main>
 }
 
 function Rows({ rows, links }: { rows:Entry[]; links:boolean }) {
   if (!rows.length) return <p>No requests yet.</p>
   return <ul className="requests">{rows.map(r => <li key={r.request_id}><div>
     {links ? <a href={'#request/'+r.request_id}>Request #{r.request_id}</a> : <strong>Request #{r.request_id}</strong>}
-    <p>{r.name} · {r.target_role || 'Offboarding'}</p></div><span className="tag">{r.status.replaceAll('_',' ')} · {r.approved_count}/2</span></li>)}</ul>
+    <p>{r.name} · {r.target_role || 'Offboarding'}</p></div><span className="tag" data-request-status={r.status}>{r.status.replaceAll('_',' ')} · {r.approved_count}/2</span></li>)}</ul>
 }
 
 function Queue({ hr }: {hr:boolean}) {
@@ -97,18 +220,23 @@ function Review({ id, user }: {id:string; user:Session}) {
   return <main><p><a href="#">Back to requests</a></p><h1>Request #{id}</h1>
     {error && <p className="error" role="alert">{error}</p>}
     {request && <section className="card"><div className="card-heading"><h2>{request.plan.request_context?.request_title || 'Access change'}</h2>
-    <span className="tag">{request.status.replaceAll('_',' ')} · {request.approved_count}/2</span></div>
+    <span className="tag" data-request-status={request.status}>{request.status.replaceAll('_',' ')} · {request.approved_count}/2</span></div>
     <p>{request.name} ({request.employee_code}) · {request.plan.current_role} → {request.target_role || 'Offboarded'}</p>
     <p>{request.plan.justification}</p><p>Effective {request.effective_date} · Manager {request.plan.manager} · Submitted by {request.requester}</p>
-    {['grant','revoke','retain'].map(group=><p key={group}><strong>{group.toUpperCase()}</strong> · {request.plan.proposed_permissions[group].join(', ') || 'None'}</p>)}
+    <div className="review-permissions">
+      {['grant','revoke','retain'].map(group => <p key={group} className={'review-permission ' + group}>
+        <strong>{group.toUpperCase()}</strong><span> · </span>
+        <span>{request.plan.proposed_permissions[group].join(', ') || 'None'}</span>
+      </p>)}
+    </div>
     <ExternalChanges operations={request.plan.external_operations}/>
-    {request.provisioning && <section aria-label="Provisioning status">
+    {request.provisioning && <section className="approval-note" aria-label="Provisioning status">
       <p>Provider operations verified {request.provisioning.verified}/{request.provisioning.total}
         {request.provisioning.state==='QUEUED' && ' · Provisioning in progress'}
         {request.provisioning.state==='FAILED' && ' · Provisioning paused'}</p>
       {request.provisioning.last_error && <p role="alert">{request.provisioning.last_error}</p>}
     </section>}
-    {user.role==='HR' && request.email_delivery && <section aria-label="Employee email status">
+    {user.role==='HR' && request.email_delivery && <section className="approval-note" aria-label="Employee email status">
       <p>Employee email · {request.email_delivery.status.replaceAll('_', ' ').toLowerCase()}
         {request.email_delivery.sent_at && ' · ' + new Date(request.email_delivery.sent_at).toLocaleString()}</p>
       {request.email_delivery.last_error && <p role="alert">{request.email_delivery.last_error}</p>}
@@ -166,19 +294,36 @@ export default function Portal(){
   const [user,setUser]=useState<Session>()
   const [error,setError]=useState('')
   const route=useLocation()
-  async function reload(){setUser(await session());setError('')}
+  const signInRole = signInRoles.find(role => route === 'sign-in/' + role.id)
+  async function reload() {
+    try {
+      const current = await session()
+      setUser(current)
+      setError('')
+      if (current.role && location.hash.startsWith('#sign-in/')) location.replace('#')
+      return current
+    } catch (failure) {
+      setError(message(failure))
+    }
+  }
   useEffect(()=>{
-    const read=()=>{void reload().catch(e=>setError(message(e)))}
+    const read=()=>{void reload()}
     read(); window.addEventListener('session-ended',read)
     return ()=>window.removeEventListener('session-ended',read)
   },[])
-  if(error) return <main><p role="alert">{error}</p><button onClick={()=>location.reload()}>Retry connection</button></main>
-  if(!user) return <main>Connecting to NeuroForge…</main>
-  if(!user.role) return <Login reload={reload}/>
+  if (!user?.role && signInRole) return <div className="portal-ui portal-unauthenticated">
+    <Login key={signInRole.id} role={signInRole} canSubmit={Boolean(user) && !error}
+      connectionFailed={Boolean(error)} reload={reload} />
+  </div>
+  if (!user?.role && (user || error)) return <RolePicker />
+  if(error) return <div className="portal-ui"><main>
+    <p role="alert">{error}</p><button onClick={()=>location.reload()}>Retry connection</button>
+  </main></div>
+  if(!user) return <div className="portal-ui"><main>Connecting to NeuroForge…</main></div>
   const hr=user.role==='HR'
-  return <><header><a className="brand" href="#">NeuroForge</a><div className="actions"><span>{user.username} · {user.role}</span>
+  return <div className="portal-ui"><header><a className="brand" href="#"><BrandMark />NeuroForge</a><div className="actions"><span>{user.username} · {user.role}</span>
     <button onClick={async()=>{try{await portal('logout',{method:'POST'});location.hash='';await reload()}catch(e){setError(message(e))}}}>Sign out</button></div></header>
     {user.role==='EMPLOYEE' ? <EmployeeHome key={user.username} route={route}/> : hr && route==='create' ? <CreateRequest integrated/> :
-     /^request\/\d+$/.test(route) ? <Review key={route} id={route.split('/')[1]} user={user}/> : <Queue hr={hr}/>}</>
+     /^request\/\d+$/.test(route) ? <Review key={route} id={route.split('/')[1]} user={user}/> : <Queue hr={hr}/>}</div>
 }
 

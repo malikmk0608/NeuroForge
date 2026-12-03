@@ -8,6 +8,8 @@ The opt-in `jira-invite` profile queues an employee email after Apply and includ
 
 The current web flow includes password login, HR submission and apply, two distinct approver decisions, an audit trail and employee access refresh. Use the portal walkthrough in [START_HERE.md](../START_HERE.md). The sections below preserve the earlier Python handoff.
 
+The four role cards open a shared sign-in form with role-specific guidance. Spring Boot's authenticated session determines the workspace. Request review includes the grant, revoke and retain summary alongside the approved provider changes, provisioning progress and HR email status when available.
+
 The employee portal opens five individual demo apps from **My applications**. Each view follows the same authenticated employee profile through grants and revocations. Nikhitha reports completing the rejection, duplicate-approver, future-date and offboarding checks on her local installation.
 
 Gmail delivery is pending. When HR creates a new pending request, the integration owner should send its request number and review link to the two configured approver addresses after the transaction commits. Record delivery outcomes per recipient so retries avoid duplicate notifications. Verify receipt in both inboxes and opening the request from a signed-out browser. The current login returns to the queue, where the approver can open the request by number.

@@ -109,6 +109,8 @@ For everyday starts, run just the launcher from the repository root:
 
 On macOS/Linux run `ai-service/.venv/bin/python backend/scripts/start-portals.py`. Enter the saved `neuroforge_portal` service password. The portal opens at [localhost:8081](http://localhost:8081). The [planner health endpoint](http://127.0.0.1:8012/health) should report `backend_mode: http`.
 
+Open your role card to sign in. Engineers enter an employee ID. HR and approver forms prefill the matching username, which you can edit. If the portal is still starting, use **Retry connection** on the form once the service is ready.
+
 ### Verify a role change
 
 1. Sign in as `hr.operations`. Choose **Create access request**. For a fresh seed, select Ananya (`EF-1005`), target role **MANAGER**, today's effective date, Priya (`EF-1002`) as manager, **Permanent**, and a business justification. On a used database, choose an employee who is currently an Engineer.
