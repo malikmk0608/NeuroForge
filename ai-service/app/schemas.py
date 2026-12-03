@@ -106,6 +106,23 @@ class GitHubMembership(BaseModel):
     mapping_version: str
 
 
+class JiraMembership(BaseModel):
+    """Approved Jira group membership mapping, resolved and validated by Spring."""
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Literal["JIRA"]
+    employee_code: str
+    permission: Literal["JIRA_EDIT"]
+    membership: Literal["PRESENT", "ABSENT"]
+    connection_id: str
+    site: str
+    cloud_id: str
+    group_id: str
+    group: str
+    account_id: str
+    mapping_version: str
+
+
 class AccessPlan(BaseModel):
     status: Literal["DRAFT"] = "DRAFT"
     employee_code: str
@@ -116,7 +133,7 @@ class AccessPlan(BaseModel):
     expected_employee_version: int | None = Field(default=None, ge=1, strict=True)
     expected_policy_version: int | None = Field(default=None, ge=1, strict=True)
     permissions: PermissionChanges
-    external_operations: list[GitHubMembership] | None = None
+    external_operations: list[GitHubMembership | JiraMembership] | None = None
     has_changes: bool
     risk_suggestion: RiskSuggestion
     required_approvals: Literal[2] = 2

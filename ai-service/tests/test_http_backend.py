@@ -96,6 +96,23 @@ class HttpBackendTests(unittest.TestCase):
         self.assertEqual(self.posts[0]['expected_policy_version'], 1)
         self.assertEqual(self.employee['role'], 'ENGINEER')
 
+    def test_submission_forwards_reviewed_github_and_jira_operations(self):
+        draft = self.draft(offboard=True, details={key: value for key, value in self.details.items()
+                                                  if key != 'assignment_type'})
+        common = {'employee_code': 'EF-1001', 'membership': 'ABSENT', 'mapping_version': '1'}
+        operations = [
+            {**common, 'provider': 'GITHUB', 'permission': 'GIT_READ', 'connection_id': 'github-test',
+             'organization': 'example', 'team_id': '10', 'team': 'readers',
+             'account_id': '20', 'account': 'example-user'},
+            {**common, 'provider': 'JIRA', 'permission': 'JIRA_EDIT', 'connection_id': 'jira-test',
+             'site': 'https://example.atlassian.net', 'cloud_id': '', 'group_id': 'jira-group',
+             'group': 'editors', 'account_id': 'jira-account'},
+        ]
+        draft['external_operations'] = operations
+        response = self.submit(draft)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.posts[0]['external_operations'], operations)
+
     def test_offboarding_submission_has_no_target_policy_or_grants(self):
         draft = self.draft(offboard=True, details={key: value for key, value in self.details.items() if key != 'assignment_type'})
         self.assertTrue(draft['ready_for_submission'])

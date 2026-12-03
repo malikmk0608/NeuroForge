@@ -18,12 +18,12 @@ public class PortalController {
     private final DirectoryRepository directory;
     private final PlannerBridge planner;
     private final AccessWorkflow workflow;
-    private final GitHubPreview github;
+    private final ExternalAccessPreview preview;
     private final ObjectMapper json;
     public PortalController(PlannerBridge planner, AccessWorkflow workflow, DirectoryRepository directory,
-                            GitHubPreview github, ObjectMapper json) {
+                            ExternalAccessPreview preview, ObjectMapper json) {
         this.directory=directory; this.planner=planner; this.workflow=workflow;
-        this.github=github; this.json=json;
+        this.preview=preview; this.json=json;
     }
 
     @GetMapping("/portal/session")
@@ -45,7 +45,7 @@ public class PortalController {
         if (!response.getStatusCode().is2xxSuccessful() || route.equals("submit")) return response;
         var result = json.readTree(response.getBody());
         if (result.path("plan") instanceof ObjectNode draft) {
-            draft.set("external_operations", github.resolve(draft.path("employee_code").asText(), draft.path("permissions")));
+            draft.set("external_operations", preview.resolve(draft.path("employee_code").asText(), draft.path("permissions")));
         }
         return ResponseEntity.ok(result);
     }

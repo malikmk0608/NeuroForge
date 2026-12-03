@@ -2,7 +2,7 @@ import type { Employee } from './api/planner'
 import { useEffect, useState, type FormEvent } from 'react'
 import { portal, session, message, type Detail, type EmployeeProfile, type Entry, type Session } from './api/portal'
 import CreateRequest from './pages/hr/CreateRequest'
-import GitHubChanges from './components/hr/GitHubChanges'
+import ExternalChanges from './components/hr/ExternalChanges'
 import { applications, ApplicationScreen, DemoAppCard } from './components/employee/DemoAppCard'
 
 function useLocation() {
@@ -71,7 +71,22 @@ function Review({ id, user }: {id:string; user:Session}) {
   const [busy,setBusy] = useState(false)
   const path='requests/'+id
   async function refresh(){ setRequest(await portal<Detail>(path)) }
-  useEffect(() => { void refresh().catch(e=>setError(message(e))) },[id])
+  useEffect(() => {
+    const controller = new AbortController()
+    setRequest(undefined)
+    setError('')
+    async function read() {
+      try {
+        const detail = await portal<Detail>('requests/'+id, { signal: controller.signal })
+        if (!controller.signal.aborted) setRequest(detail)
+      } catch (e) {
+        if (!controller.signal.aborted) setError(message(e))
+      }
+    }
+    void read()
+    const timer = setInterval(read, 3000)
+    return () => { controller.abort(); clearInterval(timer) }
+  },[id])
   async function act(action:string) {
     setBusy(true); setError('')
     try {
@@ -86,12 +101,27 @@ function Review({ id, user }: {id:string; user:Session}) {
     <p>{request.name} ({request.employee_code}) · {request.plan.current_role} → {request.target_role || 'Offboarded'}</p>
     <p>{request.plan.justification}</p><p>Effective {request.effective_date} · Manager {request.plan.manager} · Submitted by {request.requester}</p>
     {['grant','revoke','retain'].map(group=><p key={group}><strong>{group.toUpperCase()}</strong> · {request.plan.proposed_permissions[group].join(', ') || 'None'}</p>)}
-    <GitHubChanges operations={request.plan.external_operations}/>
+    <ExternalChanges operations={request.plan.external_operations}/>
+    {request.provisioning && <section aria-label="Provisioning status">
+      <p>Provider operations verified {request.provisioning.verified}/{request.provisioning.total}
+        {request.provisioning.state==='QUEUED' && ' · Provisioning in progress'}
+        {request.provisioning.state==='FAILED' && ' · Provisioning paused'}</p>
+      {request.provisioning.last_error && <p role="alert">{request.provisioning.last_error}</p>}
+    </section>}
+    {user.role==='HR' && request.email_delivery && <section aria-label="Employee email status">
+      <p>Employee email · {request.email_delivery.status.replaceAll('_', ' ').toLowerCase()}
+        {request.email_delivery.sent_at && ' · ' + new Date(request.email_delivery.sent_at).toLocaleString()}</p>
+      {request.email_delivery.last_error && <p role="alert">{request.email_delivery.last_error}</p>}
+      {['FAILED', 'EMAIL_REQUIRED'].includes(request.email_delivery.status) &&
+        <button disabled={busy} onClick={()=>act('APPLY')}>Retry employee email</button>}
+    </section>}
     <h3>Activity</h3><ol>{request.events.map((v,i)=><li key={i}>{v.actor} · {v.event_type} · {new Date(v.occurred_at).toLocaleString()}</li>)}</ol>
     {user.role==='APPROVER' && request.status==='PENDING_APPROVAL' && (request.events.some(v=>v.actor===user.username && v.event_type==='APPROVE')
       ? <p>Your approval is recorded. A different approver must decide next.</p> :
       <div className="actions"><button disabled={busy} onClick={()=>act('APPROVE')}>Approve</button><button className="reject" disabled={busy} onClick={()=>act('REJECT')}>Reject</button></div>)}
-    {user.role==='HR' && request.status==='APPROVED' && <button disabled={busy || !!request.plan.external_operations?.length} onClick={()=>act('APPLY')}>Apply change</button>}
+    {user.role==='HR' && request.status==='APPROVED' && request.provisioning?.state!=='QUEUED' &&
+      <button disabled={busy || (!!request.plan.external_operations?.length && !request.provisioning_available)}
+        onClick={()=>act('APPLY')}>{request.provisioning?.state==='FAILED' ? 'Retry provisioning' : 'Apply change'}</button>}
     </section>}</main>
 }
 

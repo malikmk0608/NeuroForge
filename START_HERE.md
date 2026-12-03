@@ -97,7 +97,7 @@ mvn -f backend/pom.xml package
 .\ai-service\.venv\Scripts\python.exe .\backend\scripts\start-portals.py
 ```
 
-On macOS/Linux, use `ai-service/.venv/bin/python` for both Python commands and `backend/scripts/start-portals.py` for the launcher path. The five employee screens require a frontend and JAR rebuild. Existing portal installations use the same schema, employee records and passwords. Skip the SQL scripts and first-time provisioning for this update.
+On macOS/Linux, use `ai-service/.venv/bin/python` for both Python commands and `backend/scripts/start-portals.py` for the launcher path. The five employee screens require a frontend and JAR rebuild. Existing portal installations retain their employee records and passwords. Apply the [provisioning migration and grants](#pilot-real-github-team-provisioning) before starting the new backend. Skip the full schema, seed and account setup on an existing database.
 
 ## Run the three login portals
 
@@ -128,13 +128,13 @@ $env:SPRING_PROFILES_ACTIVE = 'github-preview'
 .\ai-service\.venv\Scripts\python.exe .\backend\scripts\start-portals.py
 ```
 
-You can also invoke the launcher using another NeuroForge virtual environment with the same planner dependencies. Use your existing MySQL service password. This feature uses the existing reviewed snapshot JSON column and requires no database migration or reseeding.
+You can also invoke the launcher using another NeuroForge virtual environment with the same planner dependencies. Use your existing MySQL service password. This feature uses the same reviewed snapshot JSON column as before. The backend also needs the new provisioning tables, even in preview mode.
 
 Sign in to port 8081 as HR and choose Ananya Rao (EF-1005). If she is an Engineer, request a permanent move to Manager. If she is a Manager, request Engineer access. Generate the plan and find **GitHub team membership**. The fixture identifies account **ananya-demo** and team **neuroforge-demo/engineering-readers**. Submit the request and open the same request number as each approver. The reviewed membership should match the HR preview. After two approvals, external requests stay **APPROVED** with Apply disabled. You can still apply local-only changes such as Finance to HR.
 
 The preview profile manages changes to GIT_READ. It includes a fixture account mapping only for EF-1005. Other employees who need GIT_READ added or removed will receive a missing-mapping message. To restore ordinary demo planning, stop the launcher, run `Remove-Item Env:SPRING_PROFILES_ACTIVE`, and restart. Previously reviewed external requests remain protected.
 
-For the isolated regression check, set JAVA_HOME, add the MySQL 8 server bin directory to PATH, build the JAR, and run `.\ai-service\.venv\Scripts\python.exe backend/scripts/test-github-preview.py`. It creates a temporary MySQL instance, starts both services on separate loopback ports, and tests the signed-in portal APIs.
+See [pilot setup](#pilot-real-github-team-provisioning) for the isolated regression check.
 
 ## Optional Groq prefill
 
@@ -180,3 +180,99 @@ See the [handoff](docs/HANDOFF.md), [AI API schema](docs/ai-service.openapi.json
 | Port 8012 or 8081 is in use | Return to the earlier launcher's terminal and press Ctrl+C before starting another copy. |
 | Groq configured but prefill fails | Read the message on the form. A rejected key needs a valid key in the launcher terminal and a restart. A rate-limit message requires waiting or using the manual form. |
 | A teammate opens localhost and sees a different database | Each laptop's localhost serves that laptop's installation. Use separate browser profiles on the same machine for a shared local demo. |
+
+## Pilot real GitHub team provisioning
+
+This pilot covers one GitHub team mapped to `GIT_READ`. Use a team and employee account in an authorized test organization. The team must be managed directly in GitHub. Existing portal databases need this migration before running the new backend. As your MySQL administrator, select the portal database, then run:
+
+```sql
+SOURCE database/migration_add_provisioning.sql
+GRANT SELECT, INSERT, UPDATE ON neuroforge.provisioning_job TO 'neuroforge_portal'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON neuroforge.provisioning_operation TO 'neuroforge_portal'@'localhost';
+```
+
+Substitute your database and runtime database user if they differ. A fresh installation already gets both tables from `schema.sql` and the launcher grants them during setup.
+
+Make an external Spring properties file for the approved target mapping. Substitute the actual team and account IDs returned by GitHub. Map each employee who can receive or lose this entitlement. Increment the mapping version when an approved target changes.
+
+```properties
+pilot.github.version=1
+pilot.github.connection-id=github-sandbox
+pilot.github.organization=your-sandbox-organization
+pilot.github.team-id=1234
+pilot.github.team=engineering-readers
+pilot.github.accounts.EF-1005.id=5678
+pilot.github.accounts.EF-1005.login=your-sandbox-user
+```
+
+Set `SPRING_PROFILES_ACTIVE` to `github-live`. Set `SPRING_CONFIG_ADDITIONAL_LOCATION` to the external properties file (for example `file:/path/to/github-sandbox.properties`). Set `NEUROFORGE_GITHUB_TOKEN` from your deployment's secrets store. The token needs GitHub organization **Members: write** and access to the chosen test organization and team. Keep the token in the Java runtime environment. The bundled portal launcher strips it from the Python planner's environment. Run the normal app build and launch commands above. Use one of the preview or live profiles at a time.
+
+As HR, submit a plan with a GitHub operation. After both approvals, select **Apply change**. The request displays provider verification progress. An invitation awaiting acceptance or a failed provider response pauses the job. After resolving the cause, choose **Retry provisioning** to resume it. When a job pauses, the app preserves completed operations and reserves the employee against competing Apply actions until the job completes. If the approved plan or its mappings have changed, restore the approved mapping or have the backend owner reconcile the provider and database state before clearing the reservation. This pilot has no automated compensation or cancellation.
+
+To run the isolated preview and worker regression, package the app, set `JAVA_HOME`, put MySQL server binaries on `PATH`, and run `python backend/scripts/test-github-preview.py` with the planner environment. The test uses a disposable database and a loopback GitHub simulator.
+
+## Pilot Jira Cloud group provisioning
+
+Use an authorized Jira Cloud sandbox. Create a dedicated group that has the intended Jira project permissions in your test project, and choose an existing Atlassian test account. The Jira pilot reuses the [provisioning tables and grants](#pilot-real-github-team-provisioning). No additional migration is needed if those tables are already present.
+
+Add these settings to an external Spring properties file. Replace the example IDs with your own. Use the canonical `atlassian.net` origin without a trailing slash. Set `cloud-id` for a scoped token and leave it empty for a classic unscoped account token. Map each employee whose requests can change `JIRA_EDIT`.
+
+```properties
+pilot.jira.version=1
+pilot.jira.connection-id=jira-sandbox
+pilot.jira.site=https://your-sandbox.atlassian.net
+pilot.jira.cloud-id=
+pilot.jira.group-id=your-test-group-id
+pilot.jira.group=neuroforge-test-editors
+pilot.jira.accounts.EF-1005.id=your-test-account-id
+```
+
+Set `SPRING_PROFILES_ACTIVE` to `jira-live`, or `github-live,jira-live` to enable both live connectors. Set `SPRING_CONFIG_ADDITIONAL_LOCATION` to the external properties file. Supply the Atlassian account email and API token at runtime using `NEUROFORGE_JIRA_EMAIL` and `NEUROFORGE_JIRA_TOKEN`. Keep the token out of the properties file, the frontend and the repository. For this Jira Cloud API, the integration identity needs site administration access for group writes and the global **Browse users and groups** permission for verification. Use the documented [group write scopes](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-groups/) and [user group read scopes](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-users/#api-rest-api-3-user-groups-get) for scoped tokens. See [Atlassian's API token instructions](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/) and [Cloud ID lookup](https://support.atlassian.com/jira/kb/retrieve-my-atlassian-sites-cloud-id/).
+
+In the portal, preview a role change that adds or removes `JIRA_EDIT` (such as Engineer to Finance in the seeded policies), approve it twice, then select **Apply change** as HR. Check that the request completes and that the employee's group membership and project permissions match the result in the sandbox. Repeat for the opposite change. Requests involving both providers reach **Applied** after both operations verify.
+
+
+After packaging the backend, run this simulator check from the project root:
+
+```bash
+java -cp backend/target/backend-0.1.0.jar -Dloader.path=backend/target/test-classes -Dloader.main=com.neuroforge.provisioning.JiraConnectorSmoke org.springframework.boot.loader.launch.PropertiesLauncher
+```
+
+## Email employees after an access change
+
+This opt-in demo sends an email to the affected employee after two approvals and a successful **Apply change**. It uses that employee's existing `app_user.email`. A change that grants `JIRA_EDIT` includes the shared Atlassian invitation link. Other applied changes send a notice without the link. A missing or duplicate email appears on the HR request as **Email required**. After HR corrects the address in the employee record, select **Retry employee email**.
+
+On an existing database, run this once as the MySQL administrator. It preserves emails already saved in `app_user.email`.
+
+```sql
+USE neuroforge;
+SOURCE /Users/shivani/NeuroForge/database/migration_add_access_email.sql
+GRANT SELECT, INSERT, UPDATE ON neuroforge.access_email TO 'neuroforge_portal'@'localhost';
+```
+
+Use your checkout's path if different. For a fresh install, `schema.sql` already includes the email column and outbox table, and the launcher grants access during setup.
+
+In the checkout, open the Git-ignored file `jira-invite.local.properties`. If it does not exist, create it locally with these entries and restrict its permissions with `chmod 600 jira-invite.local.properties`.
+
+```properties
+neuroforge.invite.url=
+```
+
+Paste the **generated Atlassian invitation link** after the first equals sign. The profile reuses the approval sender, `neuroforge.alerts@gmail.com`, and the existing `GMAIL_APP_PASSWORD` environment setting. Run the launcher from the same environment that supplied the approval sender's credentials. The launcher passes this settings file only to Spring Boot. The link stays out of portal responses and the email status view.
+
+Run the demo with:
+
+```zsh
+export SPRING_PROFILES_ACTIVE=jira-invite
+ai-service/.venv/bin/python backend/scripts/start-portals.py
+```
+
+In this profile, apply a change granting Jira access and check **Employee email** on the HR request. **Sent** means Gmail accepted the message. Check the employee's inbox and Jira separately for delivery and acceptance. The shared link is for the demo workspace, and anyone it is forwarded to can use it while it remains valid. Account discovery and acceptance verification are separate from this email flow. Use `jira-live` separately for the existing mapped-account membership connector.
+
+Each applied request gets one email record. The worker skips a queued invitation if the grant has already been revoked. If Gmail rejects the sender credentials, correct them and retry from the HR request. If delivery is uncertain or the process stops during sending, check the sender's mailbox before attempting to resend outside NeuroForge.
+
+Run the mock email check after packaging:
+
+```bash
+java -cp backend/target/backend-0.1.0.jar -Dloader.path=backend/target/test-classes -Dloader.main=com.neuroforge.notification.AccessEmailSmoke org.springframework.boot.loader.launch.PropertiesLauncher
+```

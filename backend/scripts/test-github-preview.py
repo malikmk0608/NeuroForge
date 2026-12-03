@@ -1,6 +1,8 @@
 """Exercise the portal APIs against a new, disposable MySQL instance and synthetic accounts."""
 
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
 import os
 from pathlib import Path
 import secrets
@@ -9,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
@@ -59,6 +62,69 @@ def ready(process, probe):
     raise RuntimeError(f"Timed out waiting for {process.args[0]}")
 
 
+@contextmanager
+def github_fixture():
+    state = {"membership": "active", "writes": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self, status, payload=None):
+            self.send_response(status)
+            self.end_headers()
+            if payload is not None:
+                self.wfile.write(json.dumps(payload).encode())
+
+        def do_GET(self):
+            if self.path == "/orgs/neuroforge-demo/teams/engineering-readers":
+                self.reply(200, {"id": 10})
+            elif self.path == "/users/ananya-demo":
+                self.reply(200, {"id": 20})
+            elif self.path == "/orgs/neuroforge-demo/teams/engineering-readers/memberships/ananya-demo":
+                if state["membership"] is None:
+                    self.reply(404)
+                else:
+                    self.reply(200, {"state": state["membership"]})
+            else:
+                self.reply(404)
+
+        def do_DELETE(self):
+            assert self.path == "/orgs/neuroforge-demo/teams/engineering-readers/memberships/ananya-demo"
+            assert self.headers["Authorization"] == "Bearer synthetic-test-token"
+            state["writes"] += 1
+            state["membership"] = None
+            # Simulate a write that reached GitHub but returned an error to NeuroForge.
+            self.reply(503)
+
+        def do_PUT(self):
+            assert self.path == "/orgs/neuroforge-demo/teams/engineering-readers/memberships/ananya-demo"
+            assert json.loads(self.rfile.read(int(self.headers["Content-Length"]))) == {"role": "member"}
+            state["writes"] += 1
+            state["membership"] = "pending"
+            self.reply(200, {"state": "pending"})
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield server.server_port, state
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def wait_for_provisioning(hr, path, state):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        detail = hr.get(path).raise_for_status().json()
+        if detail.get("provisioning", {}).get("state") == state:
+            return detail
+        time.sleep(0.2)
+    raise AssertionError(f"Expected provisioning state {state}, got {detail}")
+
+
+
 def run(tmp, stack):
     java = Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")
     jar = ROOT / "backend/target/backend-0.1.0.jar"
@@ -77,7 +143,7 @@ def run(tmp, stack):
     init.write_text(f"ALTER USER 'root'@'localhost' IDENTIFIED BY '{db_pass}';\n", encoding="ascii")
     common = [mysql_server, "--no-defaults", f"--datadir={data}"]
     subprocess.run([*common, "--initialize-insecure"], check=True)
-    db = stack.enter_context(service([*common, "--bind-address=127.0.0.1", "--mysqlx=0",
+    db = stack.enter_context(service([*common, "--bind-address=127.0.0.1", "--loose-mysqlx=0", f"--socket={tmp / 'mysql.sock'}",
         f"--port={db_port}", f"--init-file={init}"], tmp / "mysql.log"))
 
     def sql(statement):
@@ -101,13 +167,19 @@ def run(tmp, stack):
     ready(ai, lambda: httpx.get(ai_url + "/health", trust_env=False).raise_for_status())
 
     @contextmanager
-    def portal(*options):
+    def portal(*options, github_port=None):
         with ExitStack() as services:
-            app = services.enter_context(service([str(java), "-jar", str(jar),
-                f"--server.port={web_port}", *options], tmp / "spring.log",
-                env=dict(os.environ, DB_URL=f"jdbc:mysql://127.0.0.1:{db_port}/preview",
-                         DB_USER="root", DB_PASSWORD=db_pass, PORTAL_PLANNER_URL=ai_url,
-                         SPRING_PROFILES_ACTIVE="github-preview")))
+            env = dict(os.environ, DB_URL=f"jdbc:mysql://127.0.0.1:{db_port}/preview",
+                       DB_USER="root", DB_PASSWORD=db_pass, PORTAL_PLANNER_URL=ai_url,
+                       SPRING_PROFILES_ACTIVE="github-preview")
+            command = [str(java), "-jar", str(jar)]
+            if github_port is not None:
+                env.update(SPRING_PROFILES_ACTIVE="", NEUROFORGE_TEST_GITHUB_PORT=str(github_port))
+                command = [str(java), "-cp", str(jar), f"-Dloader.path={jar.parent / 'test-classes'}",
+                           "-Dloader.main=com.neuroforge.provisioning.LocalGitHubTestApplication",
+                           "org.springframework.boot.loader.launch.PropertiesLauncher"]
+            app = services.enter_context(service([*command, f"--server.port={web_port}", *options],
+                                                 tmp / "spring.log", env=env))
             ready(app, lambda: httpx.get(url + "/portal/session", trust_env=False).raise_for_status())
             clients = []
             for username in ("hr.operations", "department.approver", "security.approver"):
@@ -182,6 +254,53 @@ def run(tmp, stack):
         grant = draft(hr, role="ENGINEER").raise_for_status().json()["plan"]
         assert grant["external_operations"][0]["membership"] == "PRESENT"
         print("PASS stale review after restart, fresh approvals required, grant preview")
+
+    sql("INSERT INTO preview.employee_permission(employee_code,permission_code) VALUES('EF-1005','GIT_READ')")
+    live_options = ("--pilot.github.enabled=true", "--provisioning.enabled=true", "--provisioning.poll-ms=250",
+                    "--pilot.github.version=2", "--pilot.github.connection-id=loopback",
+                    "--pilot.github.organization=neuroforge-demo", "--pilot.github.team-id=10",
+                    "--pilot.github.team=engineering-readers", "--pilot.github.accounts.EF-1005.id=20",
+                    "--pilot.github.accounts.EF-1005.login=ananya-demo")
+    with github_fixture() as (github_port, state):
+        with portal(*live_options, github_port=github_port) as (hr, first, second):
+            remove = draft(hr).raise_for_status().json()["plan"]
+            path = "requests/" + submit(hr, remove).raise_for_status().json()["request_id"]
+            assert hr.post(path + "/apply").status_code == 409
+            decision(first, path).raise_for_status()
+            assert hr.post(path + "/apply").status_code == 409
+            decision(second, path).raise_for_status()
+            assert second.post(path + "/apply").status_code == 403
+            hr.post(path + "/apply").raise_for_status()
+            failed = wait_for_provisioning(hr, path, "FAILED")
+            assert failed["status"] == "APPROVED" and failed["provisioning"]["verified"] == 0
+            assert sql("SELECT role FROM preview.employee WHERE employee_code='EF-1005'") == "ENGINEER"
+            competing = "requests/" + submit(hr, remove).raise_for_status().json()["request_id"]
+            decision(first, competing).raise_for_status()
+            decision(second, competing).raise_for_status()
+            assert hr.post(competing + "/apply").status_code == 409
+
+        with portal(*live_options, github_port=github_port) as (hr, first, second):
+            assert hr.get(path).json()["provisioning"]["state"] == "FAILED"
+            hr.post(path + "/apply").raise_for_status()
+            applied = wait_for_provisioning(hr, path, "COMPLETED")
+            assert applied["status"] == "APPLIED" and applied["provisioning"]["verified"] == 1
+            assert state["writes"] == 1
+            assert sql("SELECT role FROM preview.employee WHERE employee_code='EF-1005'") == "MANAGER"
+            hr.post(path + "/apply").raise_for_status()
+            assert state["writes"] == 1
+
+            grant = draft(hr, role="ENGINEER").raise_for_status().json()["plan"]
+            grant_path = "requests/" + submit(hr, grant).raise_for_status().json()["request_id"]
+            decision(first, grant_path).raise_for_status()
+            decision(second, grant_path).raise_for_status()
+            hr.post(grant_path + "/apply").raise_for_status()
+            failed = wait_for_provisioning(hr, grant_path, "FAILED")
+            assert failed["status"] == "APPROVED" and "pending" in failed["provisioning"]["last_error"]
+            state["membership"] = "active"
+            hr.post(grant_path + "/apply").raise_for_status()
+            assert wait_for_provisioning(hr, grant_path, "COMPLETED")["status"] == "APPLIED"
+            assert state["writes"] == 2
+            print("PASS worker approval gate, failed writes, reservation, restart, revoke readback, pending grant and retry")
 
 
 if __name__ == "__main__":

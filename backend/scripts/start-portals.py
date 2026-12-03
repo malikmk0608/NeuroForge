@@ -20,6 +20,9 @@ TABLE_RIGHTS = {
     "employee": "SELECT, UPDATE", "employee_permission": "SELECT, INSERT, DELETE",
     "access_request": "SELECT, INSERT, UPDATE", "audit_log": "SELECT, INSERT",
     "request_approval": "SELECT, INSERT",
+    "provisioning_job": "SELECT, INSERT, UPDATE",
+    "provisioning_operation": "SELECT, INSERT, UPDATE",
+    "access_email": "SELECT, INSERT, UPDATE",
 }
 
 
@@ -128,8 +131,19 @@ def main():
     password = password or getpass.getpass("MySQL password for neuroforge_portal: ")
     java_env = dict(os.environ, DB_USER=APP_USER, DB_PASSWORD=password,
                     DB_URL="jdbc:mysql://127.0.0.1:3306/neuroforge", PORTAL_PLANNER_URL="http://127.0.0.1:8012")
+    profiles = os.environ.get("SPRING_PROFILES_ACTIVE", "").split(",")
+    if "jira-invite" in (profile.strip() for profile in profiles):
+        local_settings = (ROOT / "jira-invite.local.properties").as_uri()
+        existing = java_env.get("SPRING_CONFIG_ADDITIONAL_LOCATION")
+        java_env["SPRING_CONFIG_ADDITIONAL_LOCATION"] = (
+            f"{existing},{local_settings}" if existing else local_settings
+        )
     ai_env = dict(os.environ, BACKEND_MODE="http", BACKEND_BASE_URL="http://127.0.0.1:8081")
-    for key in ("DB_USER","DB_PASSWORD","MYSQL_PWD"):
+    for variable in ("NEUROFORGE_GITHUB_TOKEN", "NEUROFORGE_JIRA_EMAIL", "NEUROFORGE_JIRA_TOKEN",
+                     "NEUROFORGE_MAIL_USERNAME", "NEUROFORGE_MAIL_PASSWORD", "NEUROFORGE_INVITE_URL",
+                     "SPRING_CONFIG_ADDITIONAL_LOCATION"):
+        ai_env.pop(variable, None)
+    for key in ("DB_USER","DB_PASSWORD","MYSQL_PWD","GMAIL_APP_PASSWORD","SPRING_MAIL_PASSWORD"):
         ai_env.pop(key,None)
     processes = []
     try:

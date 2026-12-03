@@ -1,8 +1,10 @@
 # NeuroForge AI service: implementation handoff
 
-On the nikki branch, Spring Boot can attach a fixture GitHub team membership to the integrated HR preview. Both approvers read the submitted snapshot. The planner forwards the reviewed operation on submission and Java independently checks it. External execution and durable jobs are the next milestone. See [the preview walkthrough](../START_HERE.md#try-the-github-membership-preview-on-nikki).
+On the nikki branch, Spring Boot can attach a fixture GitHub team membership to the integrated HR preview. Both approvers read the submitted snapshot. The planner forwards the reviewed operation on submission and Java independently checks it. The backend now includes a durable provisioning queue and an opt-in GitHub team membership pilot. The worker checks the approved mapping, reads back provider state, and finalizes the local IAM request only after verification. See [pilot setup](../START_HERE.md#pilot-real-github-team-provisioning) for migration, retry, and sandbox configuration. The Jira Cloud pilot now maps `JIRA_EDIT` to a sandbox group and verifies membership after execution. See [Jira setup](../START_HERE.md#pilot-jira-cloud-group-provisioning). The other five providers still require connectors and mapping rules. See [the preview walkthrough](../START_HERE.md#try-the-github-membership-preview-on-nikki).
 
 **Workspace layout.** Run Python setup, tests, and scripts from `ai-service/`. Service-relative paths such as `app/` and `scripts/` below refer to that directory. Shared API contracts and saved smoke results are in the repository-level `docs/`.
+
+The opt-in `jira-invite` profile queues an employee email after Apply and includes the private shared Jira link only for a Jira grant. It records mail delivery independently of provider-side acceptance. See [employee email setup](../START_HERE.md#email-employees-after-an-access-change).
 
 The current web flow includes password login, HR submission and apply, two distinct approver decisions, an audit trail and employee access refresh. Use the portal walkthrough in [START_HERE.md](../START_HERE.md). The sections below preserve the earlier Python handoff.
 

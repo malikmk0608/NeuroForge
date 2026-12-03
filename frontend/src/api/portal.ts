@@ -1,4 +1,4 @@
-import type { GitHubMembership } from './planner'
+import type { ExternalOperation } from './planner'
 export interface Session { csrf: string; username?: string; role?: 'HR' | 'APPROVER' | 'EMPLOYEE' }
 let csrf = ''
 export async function portal<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -34,7 +34,14 @@ export interface EmployeeProfile {
 }
 export interface Detail extends Entry {
   plan: { current_role: string; justification: string; manager: string; request_context?: { request_title: string }
-    proposed_permissions: Record<string,string[]>; external_operations?: GitHubMembership[] }
+    proposed_permissions: Record<string,string[]>; external_operations?: ExternalOperation[] }
+  provisioning_available: boolean
+  provisioning?: { state: 'QUEUED' | 'FAILED' | 'COMPLETED'; last_error: string | null; total: number; verified: number }
+  email_delivery?: {
+    status: 'EMAIL_REQUIRED' | 'QUEUED' | 'SENDING' | 'SENT' | 'FAILED' | 'DELIVERY_UNKNOWN' | 'SKIPPED'
+    sent_at: string | null
+    last_error: string | null
+  }
   events: { actor: string; event_type: string; occurred_at: string }[]
 }
 export function message(e: unknown) { return e instanceof Error ? e.message : 'Request failed.' }

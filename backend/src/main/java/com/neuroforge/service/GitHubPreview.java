@@ -49,13 +49,4 @@ public class GitHubPreview {
         }
         return operations;
     }
-
-    public void verify(JsonNode plan) {
-        var expected = resolve(plan.path("employee_code").asText(), plan.path("proposed_permissions"));
-        var reviewed = plan.get("external_operations");
-        if (reviewed == null ? !expected.isEmpty() : !expected.equals(reviewed)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "The GitHub mapping differs from the reviewed plan. Generate and submit a fresh plan for approval.");
-        }
-    }
 }

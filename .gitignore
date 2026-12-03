@@ -12,3 +12,6 @@ node_modules/
 backend/target/
 dist/
 /policy.yaml
+
+# Local invitation link and sender credentials
+/jira-invite.local.properties

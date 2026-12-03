@@ -23,6 +23,21 @@ export interface GitHubMembership {
   account: string
   mapping_version: string
 }
+export interface JiraMembership {
+  provider: 'JIRA'
+  employee_code: string
+  permission: 'JIRA_EDIT'
+  membership: 'PRESENT' | 'ABSENT'
+  connection_id: string
+  site: string
+  cloud_id: string
+  group_id: string
+  group: string
+  account_id: string
+  mapping_version: string
+}
+export type ExternalOperation = GitHubMembership | JiraMembership
+
 export interface Result {
   message: string
   current_employee: Employee | null
@@ -41,7 +56,7 @@ export interface Result {
     has_changes: boolean
     request_context: { request_title: string; priority: string; business_unit?: string; requester_reference?: string }
     permissions: Record<'grant' | 'revoke' | 'retain', string[]>
-    external_operations?: GitHubMembership[] | null
+    external_operations?: ExternalOperation[] | null
     clarification_questions: string[]
     risk_suggestion: { level: string; reasons: string[] }
   }

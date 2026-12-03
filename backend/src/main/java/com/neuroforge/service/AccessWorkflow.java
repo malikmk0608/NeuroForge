@@ -1,6 +1,9 @@
 package com.neuroforge.service;
 
 import com.fasterxml.jackson.databind.*;
+import com.neuroforge.notification.AccessEmailOutbox;
+import com.neuroforge.provisioning.ConnectorRegistry;
+import com.neuroforge.provisioning.ProvisioningJobs;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -13,9 +16,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccessWorkflow {
     private final JdbcTemplate db;
     private final ObjectMapper json;
-    private final GitHubPreview github;
-    public AccessWorkflow(JdbcTemplate db, ObjectMapper json, GitHubPreview github) {
-        this.db=db; this.json=json; this.github=github;
+    private final ExternalAccessPreview preview;
+    private final ConnectorRegistry connectors;
+    private final ProvisioningJobs jobs;
+    private final AccessEmailOutbox email;
+    public AccessWorkflow(JdbcTemplate db, ObjectMapper json, ExternalAccessPreview preview,
+                          ConnectorRegistry connectors, ProvisioningJobs jobs, AccessEmailOutbox email) {
+        this.db=db; this.json=json; this.preview=preview; this.connectors=connectors; this.jobs=jobs; this.email=email;
     }
 
     private static void check(boolean ok, String message) {
@@ -76,7 +83,7 @@ public class AccessWorkflow {
             id=((Number)prior.getFirst().get("request_id")).longValue();
         } else {
             validate(plan);
-            github.verify(plan);
+            preview.verify(plan);
             LocalDate effective=date(plan);
             check(!effective.isBefore(today()),"Select today or a future effective date.");
             db.update("""
@@ -104,6 +111,12 @@ public class AccessWorkflow {
     public Map<String,Object> detail(long id) {
         var row=one(SUMMARY+" WHERE r.request_id=?",id);
         row.put("plan",parse(one("SELECT reviewed_snapshot FROM access_request WHERE request_id=?",id).get("reviewed_snapshot")));
+        var operations = ((JsonNode) row.get("plan")).path("external_operations");
+        row.put("provisioning_available", connectors.supports(operations));
+        var provisioning = jobs.detail(id);
+        if (!provisioning.isEmpty()) row.put("provisioning", provisioning);
+        var delivery = email.detail(id);
+        if (!delivery.isEmpty()) row.put("email_delivery", delivery);
         row.put("events",db.queryForList("SELECT actor,event_type,occurred_at FROM audit_log WHERE request_id=? ORDER BY audit_id",id));
         return row;
     }
@@ -117,7 +130,7 @@ public class AccessWorkflow {
             "You have already decided on this request.");
         if (decision.equals("APPROVE")) {
             var snapshot = parse(row.get("reviewed_snapshot"));
-            if (snapshot.has("external_operations")) github.verify(snapshot);
+            if (snapshot.has("external_operations")) preview.verify(snapshot);
         }
         db.update("INSERT INTO request_approval(request_id,approver,decision) VALUES(?,?,?)",id,actor,decision);
         if (decision.equals("REJECT")) db.update("UPDATE access_request SET status='REJECTED' WHERE request_id=?",id);
@@ -127,16 +140,55 @@ public class AccessWorkflow {
     }
     @Transactional
     public void apply(long id,String actor) {
-        var row=one("SELECT status,reviewed_snapshot FROM access_request WHERE request_id=? FOR UPDATE",id);
-        if ("APPLIED".equals(row.get("status"))) return;
-        check("APPROVED".equals(row.get("status")),"Two distinct approvals are required.");
-        var p=parse(row.get("reviewed_snapshot"));
-        check(!date(p).isAfter(today()),"The effective date has not arrived.");
-        validate(p);
-        if (p.has("external_operations")) {
-            github.verify(p);
-            check(p.get("external_operations").isEmpty(), "GitHub execution is pending implementation. This request remains approved.");
+        var row=lockRequest(id);
+        if ("APPLIED".equals(row.get("status"))) {
+            email.retry(id, actor);
+            return;
         }
+        if ("QUEUED".equals(jobs.state(id))) return;
+        var plan = validateApply(id, row);
+        var operations = plan.path("external_operations");
+        if (!operations.isEmpty()) {
+            check(connectors.supports(operations), "External provisioning is unavailable for this request.");
+            if ("FAILED".equals(jobs.state(id))) jobs.retry(id, actor);
+            else jobs.enqueue(id, plan.get("employee_code").asText(), actor, operations);
+            return;
+        }
+        applyLocal(id, actor, plan);
+    }
+
+    @Transactional
+    public JsonNode validateProvisioning(long id) {
+        return validateApply(id, lockRequest(id)).path("external_operations");
+    }
+
+    @Transactional
+    public void finishProvisioning(long id) {
+        var plan = validateApply(id, lockRequest(id));
+        check("QUEUED".equals(jobs.state(id))
+            && jobs.verifiedCount(id) == plan.path("external_operations").size(), "Provider verification is incomplete.");
+        applyLocal(id, jobs.actor(id), plan);
+        jobs.complete(id);
+    }
+
+    private Map<String,Object> lockRequest(long id) {
+        return one("SELECT status,reviewed_snapshot FROM access_request WHERE request_id=? FOR UPDATE",id);
+    }
+
+    private JsonNode validateApply(long id, Map<String,Object> row) {
+        check("APPROVED".equals(row.get("status")), "Two distinct approvals are required.");
+        check(db.queryForObject("SELECT COUNT(*) FROM request_approval WHERE request_id=? AND decision='APPROVE'",
+            Integer.class, id) == 2, "Two distinct approvals are required.");
+        var plan = parse(row.get("reviewed_snapshot"));
+        check(!date(plan).isAfter(today()), "The effective date has not arrived.");
+        validate(plan);
+        check(!jobs.reservedByAnotherRequest(plan.get("employee_code").asText(), id),
+            "Another approved request is provisioning access for this employee.");
+        preview.verify(plan);
+        return plan;
+    }
+
+    private void applyLocal(long id, String actor, JsonNode p) {
         String code=p.get("employee_code").asText();
         for (var permission:p.at("/proposed_permissions/revoke"))
             db.update("DELETE FROM employee_permission WHERE employee_code=? AND permission_code=?",code,permission.asText());
@@ -148,6 +200,7 @@ public class AccessWorkflow {
             p.get("target_role").asText(),p.get("manager").asText(),code);
         db.update("UPDATE access_request SET status='APPLIED',applied_at=CURRENT_TIMESTAMP(6) WHERE request_id=?",id);
         audit(id,actor,"APPLIED");
+        email.enqueue(id, actor, p);
     }
 
     public Map<String,Object> profile(String actor) {

@@ -36,6 +36,7 @@ CREATE TABLE app_user (
   employee_code VARCHAR(16) UNIQUE,
   authority ENUM('EMPLOYEE','APPROVER','HR') NOT NULL,
   password_hash VARCHAR(100),
+  email VARCHAR(254),
   FOREIGN KEY(employee_code) REFERENCES employee(employee_code)
 ) ENGINE=InnoDB;
 CREATE TABLE access_request (
@@ -75,4 +76,37 @@ CREATE TABLE audit_log (
   occurred_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   FOREIGN KEY(request_id) REFERENCES access_request(request_id),
   FOREIGN KEY(actor) REFERENCES app_user(username)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS provisioning_job (
+  request_id BIGINT PRIMARY KEY,
+  active_employee_code VARCHAR(16) UNIQUE,
+  requested_by VARCHAR(80) NOT NULL,
+  state ENUM('QUEUED','FAILED','COMPLETED') NOT NULL DEFAULT 'QUEUED',
+  last_error VARCHAR(255),
+  FOREIGN KEY(request_id) REFERENCES access_request(request_id),
+  FOREIGN KEY(active_employee_code) REFERENCES employee(employee_code),
+  FOREIGN KEY(requested_by) REFERENCES app_user(username),
+  INDEX(state, request_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS provisioning_operation (
+  request_id BIGINT NOT NULL,
+  sequence_number INT NOT NULL,
+  operation JSON NOT NULL,
+  verified_at TIMESTAMP(6),
+  attempts INT NOT NULL DEFAULT 0,
+  PRIMARY KEY(request_id, sequence_number),
+  FOREIGN KEY(request_id) REFERENCES provisioning_job(request_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS access_email (
+  request_id BIGINT PRIMARY KEY,
+  actor VARCHAR(80) NOT NULL,
+  recipient VARCHAR(254),
+  include_jira_invitation BOOLEAN NOT NULL,
+  status ENUM('EMAIL_REQUIRED','QUEUED','SENDING','SENT','FAILED','DELIVERY_UNKNOWN','SKIPPED') NOT NULL,
+  last_error VARCHAR(255),
+  sent_at TIMESTAMP(6),
+  FOREIGN KEY(request_id) REFERENCES access_request(request_id),
+  FOREIGN KEY(actor) REFERENCES app_user(username),
+  INDEX(status, request_id)
 ) ENGINE=InnoDB;
