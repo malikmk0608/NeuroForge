@@ -11,3 +11,5 @@ __pycache__/
 node_modules/
 backend/target/
 dist/
+.env.local
+jira-invite.local.properties

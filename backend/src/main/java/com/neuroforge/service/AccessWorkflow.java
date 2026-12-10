@@ -222,6 +222,31 @@ public class AccessWorkflow {
         db.update("UPDATE access_request SET status='APPLIED',applied_at=CURRENT_TIMESTAMP(6) WHERE request_id=?",id);
         audit(id,actor,"APPLIED");
 
+        // Trigger Jira provisioning for newly granted access
+boolean jiraGranted = false;
+
+for (var permission : p.at("/proposed_permissions/grant")) {
+    if ("JIRA_EDIT".equals(permission.asText())) {
+        jiraGranted = true;
+        break;
+    }
+}
+
+if (jiraGranted) {
+    var emails = db.queryForList("""
+        SELECT DISTINCT email FROM app_user
+        WHERE employee_code = ?
+        AND email IS NOT NULL
+        AND email <> ''
+        """, String.class, code);
+
+    for (String email : emails) {
+        events.publishEvent(
+            new JiraProvisioningEvent(id, code, email)
+        );
+    }
+}
+
         String subject = "NeuroForge | Access updated #" + id;
         String body = """
             Your access permissions have been updated.

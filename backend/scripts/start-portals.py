@@ -18,11 +18,46 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 APP_USER = "neuroforge_portal"
 
+
+def load_local_env():
+    """Load local configuration without printing credentials."""
+
+    env_file = ROOT / ".env.local"
+
+    if not env_file.is_file():
+        print("No .env.local found. Using terminal environment.")
+        return
+
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+
+        if not line or line.startswith("#"):
+            continue
+
+        key, sep, value = line.partition("=")
+
+        if not sep:
+            continue
+
+        key = key.strip()
+        value = value.strip()
+
+        if len(value) >= 2:
+            if value[0] == value[-1] and value[0] in ("'", '"'):
+                value = value[1:-1]
+
+        if key:
+            os.environ.setdefault(key, value)
+
+    print("Local configuration loaded.")
+
+
 CREATE_SERVICE = (
     "CREATE USER IF NOT EXISTS "
     "'neuroforge_portal'@'localhost' "
     "IDENTIFIED BY RANDOM PASSWORD;"
 )
+
 
 TABLE_RIGHTS = {
     "app_user": "SELECT",
@@ -144,7 +179,7 @@ def setup():
     for statement in grants():
         sql(statement)
 
-    # Generate passwords only for accounts without an existing password.
+    # Generate passwords only for accounts without existing passwords.
     accounts = sql(
         "SELECT username FROM app_user "
         "WHERE password_hash IS NULL "
@@ -215,11 +250,10 @@ def workbench_setup():
 
         print(
             "Run the whole script with the plain lightning bolt. "
-            "Save the generated service password"
+            "Save the generated service password."
         )
 
         print(
-            "from the CREATE USER result grid. "
             "An existing service account uses its saved password."
         )
 
@@ -285,6 +319,10 @@ def workbench_setup():
 
 
 def main():
+
+    # Automatically load local credentials.
+    load_local_env()
+
     parser = argparse.ArgumentParser(description=__doc__)
 
     mode = parser.add_mutually_exclusive_group()
@@ -306,24 +344,30 @@ def main():
 
     args = parser.parse_args()
 
-    # Locate Java, Python and the packaged Spring Boot application.
+    # Locate Java.
     java_dir = Path(
         os.environ.get("JAVA_HOME")
         or Path.home() / ".jdks" / "openjdk-25"
     )
 
+    java_binary = java_dir / "bin" / (
+        "java.exe" if os.name == "nt" else "java"
+    )
+
     java = (
-        str(java_dir / "bin" / "java.exe")
-        if (java_dir / "bin" / "java.exe").is_file()
+        str(java_binary)
+        if java_binary.is_file()
         else shutil.which("java")
     )
 
+    # Locate Python virtual environment.
     python = (
         ROOT
         / "ai-service/.venv"
         / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     )
 
+    # Locate packaged Java backend.
     jar = ROOT / "backend/target/backend-0.1.0.jar"
 
     if not java or not jar.is_file() or not python.is_file():
@@ -349,40 +393,80 @@ def main():
     if args.workbench_setup:
         password = workbench_setup()
 
-    password = password or getpass.getpass(
-        "MySQL password for neuroforge_portal: "
+    # Use the saved database password before prompting.
+    password = (
+        password
+        or os.environ.get("DB_PASSWORD")
+        or getpass.getpass(
+            "MySQL password for neuroforge_portal: "
+        )
     )
 
     # Java backend configuration.
-    # GMAIL_APP_PASSWORD is inherited from the terminal environment.
     java_env = dict(
         os.environ,
-        DB_USER=APP_USER,
+        DB_USER=os.environ.get("DB_USER") or APP_USER,
         DB_PASSWORD=password,
-        DB_URL="jdbc:mysql://127.0.0.1:3306/neuroforge",
+        DB_URL=(
+            os.environ.get("DB_URL")
+            or "jdbc:mysql://127.0.0.1:3306/neuroforge"
+        ),
         PORTAL_PLANNER_URL="http://127.0.0.1:8012",
     )
 
-    # Python AI service configuration.
+    java_env.pop("MYSQL_PWD", None)
+
+    # Python AI-service configuration.
     ai_env = dict(
         os.environ,
         BACKEND_MODE="http",
         BACKEND_BASE_URL="http://127.0.0.1:8081",
     )
 
-    # The AI service does not need database or Gmail credentials.
+    # Python does not need Java's database, Gmail or Jira secrets.
     for key in (
         "DB_USER",
         "DB_PASSWORD",
+        "DB_URL",
         "MYSQL_PWD",
         "GMAIL_APP_PASSWORD",
+        "JIRA_EMAIL",
+        "JIRA_API_TOKEN",
+        "JIRA_CLOUD_ID",
     ):
         ai_env.pop(key, None)
+
+    # Java does not need the Python LLM API key.
+    java_env.pop("GROQ_API_KEY", None)
+
+    # Show configuration status without exposing credentials.
+    print("\n========================================")
+    print("        NEUROFORGE STARTUP")
+    print("========================================")
+
+    credentials = {
+        "MySQL password": "DB_PASSWORD",
+        "Gmail App Password": "GMAIL_APP_PASSWORD",
+        "Jira email": "JIRA_EMAIL",
+        "Jira API token": "JIRA_API_TOKEN",
+        "Jira Cloud ID": "JIRA_CLOUD_ID",
+    }
+
+    for label, key in credentials.items():
+        status = "Configured" if java_env.get(key) else "Missing"
+        print(f"{label:<22}: {status}")
+
+    print("----------------------------------------")
+    print("Spring Boot : http://127.0.0.1:8081")
+    print("FastAPI     : http://127.0.0.1:8012")
+    print("========================================\n", flush=True)
 
     processes = []
 
     try:
         # Start FastAPI.
+        print("Starting Python AI service...", flush=True)
+
         processes.append(
             subprocess.Popen(
                 [
@@ -401,9 +485,12 @@ def main():
         )
 
         # Start Spring Boot.
+        print("Starting Java backend...", flush=True)
+
         processes.append(
             subprocess.Popen(
                 [java, "-jar", str(jar)],
+                cwd=ROOT / "backend",
                 env=java_env,
             )
         )
@@ -423,7 +510,7 @@ def main():
         )
 
     except KeyboardInterrupt:
-        pass
+        print("\nStopping NeuroForge...", flush=True)
 
     finally:
         for p in processes:
@@ -432,6 +519,8 @@ def main():
 
         for p in processes:
             p.wait()
+
+        print("All portal services stopped.", flush=True)
 
 
 if __name__ == "__main__":
